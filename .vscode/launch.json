@@ -23,6 +23,33 @@
         "ENVIRONMENT": "testing"
       },
       "args": ["apps/server/tests"]
+    },
+    {
+      "name": "Agent: uvicorn",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${command:python.interpreterPath}",
+      "module": "uvicorn",
+      "cwd": "${workspaceFolder}/apps/agent-service",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "AGENT_DEBUG": "1"
+      },
+      "args": ["sidecar:app", "--host", "0.0.0.0", "--port", "8080"]
+    },
+    {
+      "name": "Agent tests: pytest",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${command:python.interpreterPath}",
+      "module": "pytest",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "ENVIRONMENT": "testing",
+        "AGENT_DEBUG": "1"
+      },
+      "args": ["apps/agent-sidecar/tests"]
     }
   ]
 }
