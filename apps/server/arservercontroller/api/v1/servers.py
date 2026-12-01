@@ -4,6 +4,7 @@ from asyncio import Queue
 from collections.abc import AsyncIterable
 from typing import Any
 
+from docker.errors import NotFound
 from fastapi import (
     APIRouter,
     HTTPException,
@@ -16,7 +17,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import UUID4
 from starlette.websockets import WebSocketState
 
-from arservercontroller.api.dependencies import DbSessionDep
+from arservercontroller.api.dependencies import DbSessionDep, DockerClientDep
 from arservercontroller.constants import ServerStatusEnum
 from arservercontroller.db.models.server import Server
 from arservercontroller.schemas.server import (
@@ -42,6 +43,21 @@ def find_server_by_id(id: UUID4, db: DbSessionDep) -> Server:
         raise HTTPException(404, "Server not found.")
 
     return model
+
+
+def ensure_container_exists(model: Server, docker_client: DockerClientDep) -> None:
+    container_id = model.serverConfigData.container_id
+    not_found = HTTPException(status.HTTP_404_NOT_FOUND, "container not found")
+
+    if len(container_id) > 0:
+        try:
+            _ = docker_client.containers.get(container_id)
+            return
+
+        except NotFound:
+            raise not_found
+
+    raise not_found
 
 
 @server_router.get("/")
@@ -120,8 +136,11 @@ async def update_server(
     new_server: ServerConfigUpdate,
     server_controller: ServerControllerDep,
     db: DbSessionDep,
+    docker_client: DockerClientDep,
 ) -> ServerOut:
     model = find_server_by_id(server_id, db)
+    ensure_container_exists(model, docker_client)
+
     _, err = await server_controller.update_server(model, new_server)
     if err:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, err)
@@ -151,8 +170,11 @@ async def start_server(
     server_id: UUID4,
     db: DbSessionDep,
     server_controller: ServerControllerDep,
+    docker_client: DockerClientDep,
 ) -> None:
     model = find_server_by_id(server_id, db)
+    ensure_container_exists(model, docker_client)
+
     result, err = await server_controller.start(model)
     if not result:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"{err}")
@@ -160,9 +182,14 @@ async def start_server(
 
 @server_router.post("/{server_id}/stop")
 async def stop_server(
-    server_id: UUID4, db: DbSessionDep, server_controller: ServerControllerDep
+    server_id: UUID4,
+    db: DbSessionDep,
+    server_controller: ServerControllerDep,
+    docker_client: DockerClientDep,
 ) -> None:
     model = find_server_by_id(server_id, db)
+    ensure_container_exists(model, docker_client)
+
     result, err = await server_controller.stop(model)
     if not result:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"{err}")
@@ -170,9 +197,14 @@ async def stop_server(
 
 @server_router.post("/{server_id}/restart")
 async def restart_server(
-    server_id: UUID4, db: DbSessionDep, server_controller: ServerControllerDep
+    server_id: UUID4,
+    db: DbSessionDep,
+    server_controller: ServerControllerDep,
+    docker_client: DockerClientDep,
 ) -> None:
     model = find_server_by_id(server_id, db)
+    ensure_container_exists(model, docker_client)
+
     result, err = await server_controller.restart(model)
     if not result:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"{err}")
@@ -184,8 +216,11 @@ async def reload_config(
     reforger_config: dict[str, Any],
     db: DbSessionDep,
     server_controller: ServerControllerDep,
+    docker_client: DockerClientDep,
 ):
     model = find_server_by_id(server_id, db)
+    ensure_container_exists(model, docker_client)
+
     result, err = await server_controller.reload_config(model, reforger_config)
 
     if not result:
@@ -194,7 +229,10 @@ async def reload_config(
 
 @server_router.get("/status/")
 async def server_process_status(
-    server_id: UUID4, db: DbSessionDep, server_controller: ServerControllerDep
+    server_id: UUID4,
+    db: DbSessionDep,
+    server_controller: ServerControllerDep,
+    docker_client: DockerClientDep,
 ) -> ServerStatusOut:
     model = find_server_by_id(server_id, db)
 
@@ -228,11 +266,13 @@ async def stream_logs(
     server_id: UUID4,
     db: DbSessionDep,
     server_controller: ServerControllerDep,
+    docker_client: DockerClientDep,
     limit: int = 100,
     follow: bool = True,
 ) -> AsyncIterable[ServerSentEvent]:
     model = find_server_by_id(server_id, db)
     queue: Queue[str | None] = Queue()
+    ensure_container_exists(model, docker_client)
 
     async def producer() -> None:
         try:
@@ -270,12 +310,14 @@ async def stream_container_logs(
     server_id: UUID4,
     db: DbSessionDep,
     server_controller: ServerControllerDep,
+    docker_client: DockerClientDep,
     tail: int = 100,
     follow: bool = True,
     show_timestamp: bool = False,
 ) -> AsyncIterable[ServerSentEvent]:
     model = find_server_by_id(server_id, db)
     queue: Queue[dict[str, Any] | None] = Queue()
+    ensure_container_exists(model, docker_client)
 
     async def on_log(data: dict[str, Any]) -> None:
         if await request.is_disconnected():
