@@ -1,4 +1,5 @@
 import asyncio
+import datetime
 import os
 import subprocess
 from collections.abc import AsyncIterable, AsyncIterator
@@ -6,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Lock, Thread
-from typing import Annotated, Any
+from typing import Annotated, Any, TextIO
 
 from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -25,10 +26,12 @@ class AgentService:
     def __init__(self):
         self.server_pid: int = -1
         self.server_proc: subprocess.Popen[str] | None = None
+        self._reader_thread: Thread | None = None
+        self._stdout_mutex: Lock = Lock()
         self._server_mutex: Lock = Lock()
 
         self._stdout_contents: list[str] = []
-        self._stdout_queue: Queue[str | None] = Queue()
+        self._stdout_wakeup: Queue[bool] = Queue()
 
     def start_server(self, server_launch_options: list[str]):
         with self._server_mutex:
@@ -41,10 +44,12 @@ class AgentService:
 
             self.server_proc = result
             self.server_pid = result.pid
-            self._stdout_contents.clear()
+
+            with self._stdout_mutex:
+                self._stdout_contents.clear()
+            self._stdout_wakeup = Queue()
 
             self._start_stdout_reader()
-
             return {"pid": self.server_pid, "status": "started"}
 
     def _proc_open(self, launch_options: list[str]) -> subprocess.Popen[str] | None:
@@ -56,9 +61,13 @@ class AgentService:
             )
             args.extend(launch_options)
 
+            cwd = Path(self.REFORGER_DIR)
+            if not cwd.exists():
+                log_print(f"directory '{cwd}' does not exists")
+
             proc = subprocess.Popen(
                 args,
-                cwd=self.REFORGER_DIR,
+                cwd=cwd if cwd.exists() else None,
                 text=True,
                 bufsize=1,
                 stdout=subprocess.PIPE,
@@ -78,32 +87,40 @@ class AgentService:
         except (OSError, subprocess.SubprocessError, Exception) as e:  # noqa: BLE001
             eprint(f"error starting server process: {e}")
             raise HTTPException(
-                status_code=500, detail=f"error starting server process {e}"
+                status_code=500, detail=f"error starting server process: {e}"
             )
 
     def _start_stdout_reader(self):
-        def reader():
-            assert self.server_proc is not None
-            assert self.server_proc.stdout is not None
+        assert self.server_proc is not None
+        assert self.server_proc.stdout is not None
 
-            try:
-                for line in iter(self.server_proc.stdout.readline, ""):
-                    if not line:
-                        break
-
-                    self._stdout_contents.append(line)
-                    self._stdout_queue.put(line)
-
-                    log_print(line.rstrip())
-            except Exception as e:  # noqa: BLE001
-                eprint(f"stdout reader error: {e}")
-            finally:
-                self._stdout_queue.put(None)
-
-        self.reader_thread = Thread(
-            target=reader, daemon=True, name="server-stdout-reader"
+        self._reader_thread = Thread(
+            target=self._read_stdout,
+            args=(self.server_proc.stdout,),
+            daemon=True,
+            name="server-stdout-reader",
         )
-        self.reader_thread.start()
+        self._reader_thread.start()
+
+    def _read_stdout(self, stdout: TextIO) -> None:
+        try:
+            for line in iter(stdout.readline, ""):
+                if not line:
+                    break
+
+                now = int(datetime.datetime.now(datetime.UTC).timestamp())
+                prefixed = f"{now!s} {line}"
+
+                with self._stdout_mutex:
+                    self._stdout_contents.append(prefixed)
+
+                self._stdout_wakeup.put(True)
+
+        except Exception as e:  # noqa: BLE001
+            eprint(f"stdout reader error: {e}")
+
+        finally:
+            self._stdout_wakeup.put(False)
 
     def stop_server(self):
         with self._server_mutex:
@@ -117,9 +134,10 @@ class AgentService:
                 self.server_proc.kill()
                 self.server_proc.wait()
 
-            if self.reader_thread and self.reader_thread.is_alive():
-                self.reader_thread.join(timeout=2)
+        if self._reader_thread is not None and self._reader_thread.is_alive():
+            self._reader_thread.join(timeout=2)
 
+        with self._server_mutex:
             pid = self.server_pid
             self.server_proc = None
             self.server_pid = -1
@@ -155,9 +173,12 @@ class AgentService:
     async def stream_logs(
         self, limit: int = 100, follow: bool = True
     ) -> AsyncIterator[str]:
-        history = self._stdout_contents[-limit:] if limit > 0 else []
-        for line in history:
-            yield line
+        with self._stdout_mutex:
+            history = self._stdout_contents[-limit:] if limit > 0 else []
+            cursor = len(self._stdout_contents)
+
+        for alive in history:
+            yield alive
 
         if not follow:
             return
@@ -165,17 +186,22 @@ class AgentService:
         while True:
             try:
                 # queue.get with short timeout under a thread pool to not block the loop
-                line = await asyncio.to_thread(self._stdout_queue.get, timeout=0.5)
+                alive = await asyncio.to_thread(self._stdout_wakeup.get, timeout=0.5)
             except Empty:
                 # timeout -> check if process exists
                 if self.server_proc is None or self.server_proc.poll() is not None:
                     break
                 continue
 
-            if line is None:  # got sentinel, means process terminated
+            if not alive:
                 break
 
-            yield line
+            with self._stdout_mutex:
+                new_lines = self._stdout_contents[cursor:]
+                cursor = len(self._stdout_contents)
+
+            for alive in new_lines:
+                yield alive
 
 
 _agent_service: AgentService | None = None

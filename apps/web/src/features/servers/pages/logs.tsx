@@ -96,6 +96,27 @@ function trimLogsToLimit(logs: LogEntry[], limit: number) {
   return retained.reverse();
 }
 
+function parseLogLine(raw: string, origin: LogOrigin, level: LogEntry["level"]): LogEntry | null {
+  const sep = raw.indexOf(" ");
+  if (sep === -1) {
+    return null;
+  }
+
+  const tsStr = raw.slice(0, sep);
+  const msg = raw.slice(sep + 1);
+  const timestamp =
+    origin === "agent"
+      ? new Date(Number(tsStr) * 1000).toLocaleTimeString()
+      : new Date(tsStr).toLocaleTimeString();
+
+  return {
+    timestamp,
+    level,
+    origin,
+    msg,
+  };
+}
+
 function LogItem({ entry, showTimestamps }: { entry: LogEntry; showTimestamps: boolean }) {
   const logLevelToTone = useCallback((level: LogLevel) => {
     const levelToTone: Record<
@@ -173,14 +194,17 @@ export function ServerLogs({
   const [limit, setLimit] = useState(300);
   const [follow, setFollow] = useState(true);
   const [showTimestamps, setShowTimestamps] = useState(false);
-  const logScrollRef = useRef<HTMLDivElement>(null);
-  const shouldStickToBottom = useRef(true);
   const [current, setCurrent] = useState<LogOrigin>("agent");
   const [allLogs, setAllLogs] = useState<LogEntry[]>([]);
   const [streamConnections, setStreamConnections] = useState<Record<LogOrigin, boolean>>({
     agent: false,
     container: false,
   });
+
+  const logScrollRef = useRef<HTMLDivElement>(null);
+  const shouldStickToBottom = useRef(true);
+  const seenRef = useRef<Set<string>>(new Set());
+
   const isConnected = streamConnections[current];
 
   const limitsSelect = [
@@ -229,22 +253,21 @@ export function ServerLogs({
   }, []);
 
   const handleEventMessage = useCallback(
-    (ev: MessageEvent, origin: LogOrigin) => {
-      try {
-        const msg = ev.data;
-        const log: LogEntry = {
-          timestamp: new Date().toLocaleTimeString(),
-          origin,
-          level: "",
-          msg,
-        };
-
-        setAllLogs((prev) => trimLogsToLimit([...prev, log], limit));
-      } catch (error) {
-        console.error("Failed to parse log message", error);
+    (ev: MessageEvent<string>, origin: LogOrigin) => {
+      const raw = ev.data;
+      const parsed = parseLogLine(raw, origin, "");
+      if (!parsed) {
+        throw Error(`Failed to parse log message, raw: ${raw}`);
       }
+
+      if (seenRef.current.has(raw)) {
+        return;
+      }
+
+      seenRef.current.add(raw);
+      setAllLogs((prev) => trimLogsToLimit([...prev, parsed], limit));
     },
-    [limit],
+    [limit, seenRef],
   );
 
   const handleEventError = useCallback(
@@ -275,7 +298,7 @@ export function ServerLogs({
   useEffect(() => {
     let active = true;
     const reforgerEvents = serversApi.logStream(id, limit, follow);
-    const containerEvents = serversApi.containerLogStream(id, limit, follow, false);
+    const containerEvents = serversApi.containerLogStream(id, limit, follow, showTimestamps);
 
     reforgerEvents.onopen = () => {
       if (active) {
@@ -318,7 +341,7 @@ export function ServerLogs({
       reforgerEvents.close();
       containerEvents.close();
     };
-  }, [id, limit, follow, handleEventOpen, handleEventMessage, handleEventError]);
+  }, [id, limit, follow, showTimestamps, handleEventOpen, handleEventMessage, handleEventError]);
 
   const filteredLogs = allLogs.filter((entry) => entry.origin === current);
 
