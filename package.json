@@ -33,10 +33,12 @@
       "bun run --cwd ./apps/web lint"
     ],
     "apps/server/**/*.py": [
+      "bun run --cwd ./apps/server lint:fix",
       "bun run --cwd ./apps/server fmt",
       "bun run --cwd ./apps/server lint"
     ],
     "apps/agent-service/**/*.py": [
+      "bun run --cwd ./apps/agent-service lint:fix",
       "bun run --cwd ./apps/agent-service fmt",
       "bun run --cwd ./apps/agent-service lint"
     ],
