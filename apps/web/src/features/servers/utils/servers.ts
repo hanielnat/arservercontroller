@@ -12,6 +12,18 @@ import { PORT_MAX, PORT_MIN, SCHEMA_VERSION } from "@/lib/consts";
 import { MockEventSource } from "../../../../tests/mock-eventsource";
 import { MockWebSocket } from "../../../../tests/mock-websocket";
 
+export function formatUptime(seconds: number): string {
+    if (seconds === 0) {
+        return "-";
+    }
+
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = seconds % 60;
+
+    return `${h}h ${m}m ${s}s`;
+}
+
 const STORAGE_KEY = "mockServers";
 
 const withDelay = async <T>(value: T, ms = 300): Promise<T> =>
@@ -307,6 +319,8 @@ const status = async (id: string): Promise<ServerStatusOut> => {
             pid: sv.serverConfigData.status === "running" ? pidRand() : null,
             status: sv.serverConfigData.status,
         },
+        uptimeS:
+            sv.serverConfigData.status === "running" ? Math.floor(Math.random() * 60 * 60 * 24) : 0,
     } as ServerStatusOut);
 };
 

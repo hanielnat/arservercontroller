@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
+  ClockIcon,
   ContainerIcon,
   EllipsisVerticalIcon,
   HeartIcon,
@@ -25,13 +26,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { ServerOut } from "@/features/servers";
 import {
   ServerActionDelete,
   ServerActions,
   ServerHealthIndicator,
   ServerStatusBadge,
 } from "@/features/servers";
-import type { ServerOut } from "@/features/servers";
+import { ServerUptimeBadge } from "@/features/servers/components/server-uptime-badge";
 
 export function ServerCard({ server }: { server: ServerOut }) {
   const reforgerConfigGame = React.useMemo(
@@ -147,6 +149,15 @@ export function ServerCard({ server }: { server: ServerOut }) {
           </React.Fragment>
         ),
         render: <ServerStatusBadge id={server.serverConfigData.id} className="align-middle" />,
+      },
+      {
+        label: (
+          <React.Fragment>
+            <ClockIcon className="rounded-md bg-secondary p-1" />
+            Uptime
+          </React.Fragment>
+        ),
+        render: <ServerUptimeBadge id={server.serverConfigData.id} />,
       },
       {
         label: (

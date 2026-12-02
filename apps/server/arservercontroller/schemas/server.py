@@ -38,3 +38,4 @@ class ServerStatusOut(BaseServer):
     container: ServerStatusEnum
     agent: ServerStatusEnum
     reforger: ReforgerProcessStatusOut
+    uptime_s: int

@@ -1,3 +1,4 @@
+import datetime
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated, Any
@@ -47,6 +48,31 @@ class DockerContainerManager:
         except (docker.errors.NotFound, docker.errors.APIError) as e:
             logger.error(e)
             return Err(e)
+
+    def get_container_uptime_s(self, id: str) -> int:
+        if len(id) == 0:
+            return 0
+
+        try:
+            container = self.client.containers.get(id)
+            container.reload()
+
+            if container.status != "running":
+                return 0
+
+            started_at_str = container.attrs["State"]["StartedAt"]
+            started_at = datetime.datetime.fromisoformat(started_at_str)
+
+            if started_at.tzinfo is None:
+                started_at = started_at.replace(tzinfo=datetime.UTC)
+
+            now = datetime.datetime.now(datetime.UTC)
+            uptime = int((now - started_at).total_seconds())
+            return max(uptime, 0)
+
+        except (docker.errors.NotFound, docker.errors.APIError) as e:
+            logger.error(f"Failed to get uptime for container '{id}': '{e}'")
+            return 0
 
     def is_container_running(self, id: str) -> bool:
         try:

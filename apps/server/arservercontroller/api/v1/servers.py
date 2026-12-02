@@ -33,6 +33,7 @@ from arservercontroller.schemas.server_config import (
 )
 from arservercontroller.services.controller import ServerControllerDep
 from arservercontroller.services.creation_manager import ServerCreationManagerDep
+from arservercontroller.services.docker import DockerContainerManagerDep
 
 server_router = APIRouter(prefix="/servers", tags=["server"])
 
@@ -232,7 +233,7 @@ async def server_process_status(
     server_id: UUID4,
     db: DbSessionDep,
     server_controller: ServerControllerDep,
-    docker_client: DockerClientDep,
+    docker_manager: DockerContainerManagerDep,
 ) -> ServerStatusOut:
     model = find_server_by_id(server_id, db)
 
@@ -241,6 +242,8 @@ async def server_process_status(
         if server_controller.is_server_running(model)
         else ServerStatusEnum.DEAD
     )
+
+    uptime = docker_manager.get_container_uptime_s(model.serverConfigData.container_id)
 
     agent = (
         ServerStatusEnum.RUNNING
@@ -257,7 +260,9 @@ async def server_process_status(
         ),
     )
 
-    return ServerStatusOut(container=container, reforger=reforger, agent=agent)
+    return ServerStatusOut(
+        container=container, reforger=reforger, agent=agent, uptime_s=uptime
+    )
 
 
 @server_router.get("/{server_id}/logs/stream", response_class=EventSourceResponse)

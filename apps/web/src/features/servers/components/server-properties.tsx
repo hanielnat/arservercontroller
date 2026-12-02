@@ -1,5 +1,6 @@
 import {
   CableIcon,
+  ClockIcon,
   ContainerIcon,
   HeartIcon,
   NetworkIcon,
@@ -14,13 +15,14 @@ import React, { useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { CodeTextArea } from "@/components/ui/code-textarea";
 import { CopyTextButton } from "@/components/ui/copy-to-clipboard";
-import { ServerHealthIndicator, ServerStatusBadge } from "@/features/servers";
 import type { ServerConfig } from "@/features/servers";
+import { ServerHealthIndicator, ServerStatusBadge } from "@/features/servers";
+import { ServerUptimeBadge } from "@/features/servers/components/server-uptime-badge";
 import { cn } from "@/lib/utils";
 
 interface ServerProperty {
   label: React.ReactNode;
-  key: keyof ServerConfig;
+  key: keyof ServerConfig | "health" | "uptimeS";
   value: ServerConfig[keyof ServerConfig] | undefined;
   valueRender?: (value: ServerConfig[keyof ServerConfig] | undefined) => React.ReactNode;
 }
@@ -114,11 +116,25 @@ export function ServerProperties({
   const properties = useMemo((): ServerProperty[] => {
     return [
       {
+        label: labelIconRender("Server Health", HeartIcon),
+        key: "health",
+        value: null,
+        valueRender: () => (
+          <ServerHealthIndicator id={config?.id ?? ""} renderBadge={true} showTooltip={true} />
+        ),
+      },
+      {
         label: labelIconRender("Container Status", WifiIcon),
         key: "status",
         value: config?.status,
         valueRender: (value) =>
           value ? <ServerStatusBadge id={config?.id ?? ""} /> : valueAsRenderable(value),
+      },
+      {
+        label: labelIconRender("Uptime", ClockIcon),
+        key: "uptimeS",
+        value: null,
+        valueRender: () => <ServerUptimeBadge id={config?.id ?? ""} />,
       },
       {
         label: labelIconRender("IP Address (IPv4)", NetworkIcon),
@@ -173,12 +189,6 @@ export function ServerProperties({
         <span className="text-[14px]">Server details</span>
 
         <ul className="flex min-w-0 flex-1 flex-col items-center">
-          <ServerPropertyListItem
-            label={labelIconRender("Server Health", HeartIcon)}
-            value={null}
-            valueRender={() => <ServerHealthIndicator id={config?.id ?? ""} renderBadge={true} />}
-          />
-
           {properties.map(({ key, ...property }) => (
             <ServerPropertyListItem key={key} {...property} />
           ))}
