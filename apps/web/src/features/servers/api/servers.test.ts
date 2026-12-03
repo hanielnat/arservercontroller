@@ -87,6 +87,7 @@ describe("serversApi", () => {
                 pid: 1,
                 status: "running",
             },
+            uptimeS: 1,
         };
 
         const result = await serversApi.status("a", {
