@@ -1,8 +1,5 @@
 from pathlib import Path
 
-from docker import DockerClient
-from docker.errors import DockerException
-
 
 class TestDirectories:
     TESTS_DIR: Path = Path(__file__).parent  # arservercontroller/tests
@@ -19,9 +16,3 @@ class TestDirectories:
 SERVER_NAME: str = "server"
 SERVER_PREFIX: str = "test_arserver_"
 SERVER_PORT: dict[str, int] = {"udp": 3010}
-try:
-    DOCKER_CLIENT: DockerClient = DockerClient(version="auto")
-except DockerException as e:
-    raise OSError(
-        "Could not connect to docker daemon, can't create docker_client"
-    ) from e

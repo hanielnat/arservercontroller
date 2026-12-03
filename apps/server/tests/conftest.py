@@ -21,6 +21,7 @@ from arservercontroller.services.docker import (
     get_docker_manager,
 )
 from docker.client import DockerClient
+from docker.errors import DockerException
 from docker.models.containers import Container
 from fastapi.applications import FastAPI
 from fastapi.testclient import TestClient
@@ -29,7 +30,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine.base import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from tests.constants import DOCKER_CLIENT, TestDirectories
+from tests.constants import TestDirectories
 from tests.test_utils import TestUtils
 
 
@@ -82,12 +83,20 @@ def test_db(db_session: Session) -> Generator[Session, Any, None]:
 @pytest.fixture(scope="session")
 def docker_client() -> Generator[docker.DockerClient, Any, None]:
     """Real Docker client for integration tests (cleaned in test teardown)."""
-    yield DOCKER_CLIENT
+    client = docker.DockerClient.from_env(version="auto")
+
+    try:
+        client.ping()
+    except DockerException:
+        client.close()
+        pytest.skip("Docker daemon is unavailable")
+
+    yield client
 
     # Cleanup containers and volumes with the specific label
     try:
         # Containers
-        containers: list[Container] = DOCKER_CLIENT.containers.list(
+        containers: list[Container] = client.containers.list(
             all=True, filters={"label": "com.arservercontroller=true"}
         )
         for container in containers:
@@ -98,9 +107,7 @@ def docker_client() -> Generator[docker.DockerClient, Any, None]:
                 pass
 
         # Volumes
-        volumes = DOCKER_CLIENT.volumes.list(
-            filters={"label": "com.arservercontroller=true"}
-        )
+        volumes = client.volumes.list(filters={"label": "com.arservercontroller=true"})
         for volume in volumes:
             try:
                 volume.remove(force=True)

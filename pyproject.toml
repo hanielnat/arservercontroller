@@ -23,6 +23,7 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 asyncio_default_test_loop_scope = "function"
 testpaths = ["./apps/server/tests", "./apps/agent-service/tests"]
+markers = ["integration: requires a running Docker daemon"]
 
 [dependency-groups]
 dev = [{ include-group = "lint" }, { include-group = "test" }]

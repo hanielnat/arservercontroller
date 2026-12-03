@@ -6,6 +6,8 @@ from arservercontroller.utils.errors import Ok
 from fastapi import status
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.mark.asyncio
 async def test_create_server_async(client: TestClient) -> None:
