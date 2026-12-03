@@ -44,12 +44,16 @@ class Server(Base):
 
 
 @event.listens_for(Server, "before_insert")
-def _set_created_timestamp_event(mapper, connection, target: Server) -> None:
+def _set_created_timestamp_event(
+    _mapper: Mapper, _connection: Connection, target: Server
+) -> None:
     now = int(datetime.datetime.now().timestamp())
     target.createdAt = now
     target.updatedAt = now
 
 
 @event.listens_for(Server, "before_update")
-def _set_updated_timestamp_event(mapper, connection, target: Server) -> None:
+def _set_updated_timestamp_event(
+    _mapper: Mapper, _connection: Connection, target: Server
+) -> None:
     target.updatedAt = int(datetime.datetime.now().timestamp())

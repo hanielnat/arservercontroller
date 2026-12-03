@@ -62,7 +62,7 @@ def ensure_container_exists(model: Server, docker_client: DockerClientDep) -> No
 
 
 @server_router.get("/")
-async def get_servers(db: DbSessionDep, offset: int = 0, limit: int = 10) -> ServersOut:
+async def get_servers(db: DbSessionDep, offset: int = 0, limit: int = 5) -> ServersOut:
     servers = db.query(Server).offset(offset).limit(limit).all()
     servers_out = [ServerOut.model_validate(server) for server in servers]
     return ServersOut(data=servers_out, count=len(servers_out))
@@ -82,16 +82,11 @@ async def add_server(
     out_db = Server(id=server_id, name=server_config.name)
     out_db.serverConfigData = server_config_data
 
-    try:
-        config = await server_controller.add_server(out_db)
+    result = await server_controller.add_server(out_db)
+    if result.is_err():
+        raise result.error()
 
-    except Exception as err:
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            f"Failed to start server creation: {str(err)}",
-        )
-
-    return config
+    return result.value()
 
 
 @server_router.post("/{server_id}/cancel")
@@ -99,7 +94,7 @@ async def cancel_server_creation(
     server_id: UUID4,
     server_controller: ServerControllerDep,
 ) -> dict[str, bool]:
-    cancelled = await server_controller.cancel_creation(server_id)
+    cancelled = await server_controller.try_cancel_creation(server_id)
     if not cancelled:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
@@ -142,9 +137,9 @@ async def update_server(
     model = find_server_by_id(server_id, db)
     ensure_container_exists(model, docker_client)
 
-    _, err = await server_controller.update_server(model, new_server)
-    if err:
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, err)
+    result = await server_controller.try_update_server(model, new_server)
+    if result.is_err():
+        raise result.error()
 
     return ServerOut.model_validate(model)
 
@@ -158,12 +153,9 @@ async def delete_server(
 ) -> None:
     model = find_server_by_id(server_id, db)
 
-    result, err = await server_controller.remove_server(model, force)
-    if not result:
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            f"Failed to delete server: {err}",
-        )
+    result = await server_controller.try_remove_server(model, force)
+    if result.is_err():
+        raise result.error()
 
 
 @server_router.post("/{server_id}/start")
@@ -176,9 +168,9 @@ async def start_server(
     model = find_server_by_id(server_id, db)
     ensure_container_exists(model, docker_client)
 
-    result, err = await server_controller.start(model)
-    if not result:
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"{err}")
+    result = await server_controller.start(model)
+    if result.is_err():
+        raise result.error()
 
 
 @server_router.post("/{server_id}/stop")
@@ -191,9 +183,9 @@ async def stop_server(
     model = find_server_by_id(server_id, db)
     ensure_container_exists(model, docker_client)
 
-    result, err = await server_controller.stop(model)
-    if not result:
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"{err}")
+    result = await server_controller.stop(model)
+    if result.is_err():
+        raise result.error()
 
 
 @server_router.post("/{server_id}/restart")
@@ -206,9 +198,9 @@ async def restart_server(
     model = find_server_by_id(server_id, db)
     ensure_container_exists(model, docker_client)
 
-    result, err = await server_controller.restart(model)
-    if not result:
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"{err}")
+    result = await server_controller.restart(model)
+    if result.is_err():
+        raise result.error()
 
 
 @server_router.post("/{server_id}/config")
@@ -222,10 +214,9 @@ async def reload_config(
     model = find_server_by_id(server_id, db)
     ensure_container_exists(model, docker_client)
 
-    result, err = await server_controller.reload_config(model, reforger_config)
-
-    if not result:
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"{err}")
+    result = await server_controller.reload_config(model, reforger_config)
+    if result.is_err():
+        raise result.error()
 
 
 @server_router.get("/status/")

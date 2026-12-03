@@ -100,28 +100,24 @@ class ServerConfigUpdate(ServerConfigBase):
     # fmt: off
     container_id: Annotated[
         str | None,
-        Field(None)
+        Field(None, gt=0)
     ] = None
 
-    name: Annotated[
+    name: Annotated[  # ty: ignore[incompatible-attribute-override]
         str | None,
-        Field(None, min_length=4, max_length=20)
+        Field(min_length=4, max_length=20)
     ] = None
 
-    bind_port: Annotated[
+    bind_port: Annotated[  # ty: ignore[incompatible-attribute-override]
         int | None,
-        Field(None, gt=_PORT_MIN, lt=_PORT_MAX)
+        Field(gt=_PORT_MIN, lt=_PORT_MAX)
     ] = None
 
-    bind_address: Annotated[
-        IPvAnyAddress | None,
-        Field(None)
-    ] = None
+    bind_address: IPvAnyAddress | None = None
 
     a2s_port: Annotated[
         int | None,
         Field(
-            17777,
             gt=_PORT_MIN,
             lt=_PORT_MAX,
             validation_alias="a2sPort",
@@ -132,15 +128,18 @@ class ServerConfigUpdate(ServerConfigBase):
 
     rcon_port: Annotated[
         int | None,
-        Field(None, gt=_PORT_MIN, lt=_PORT_MAX)
+        Field(gt=_PORT_MIN, lt=_PORT_MAX)
     ] = None
 
-    status: Annotated[
+    status: Annotated[  # ty: ignore[incompatible-attribute-override]
         ServerStatusEnum | None,
-        Field(None, exclude=True, validate_default=True)
+        Field(exclude=True, validate_default=True)
     ] = None
 
-    reforger_config: dict[str, Any]
+    reforger_config: Annotated[  # ty: ignore[incompatible-attribute-override]
+        dict[str, Any] | None,
+        Field(exclude=True)
+    ] = None
     # fmt: on
 
 

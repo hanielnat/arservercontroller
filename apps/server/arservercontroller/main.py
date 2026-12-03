@@ -1,13 +1,19 @@
 from contextlib import asynccontextmanager
 from logging import Logger
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from arservercontroller.api.dependencies import get_docker_client
 from arservercontroller.api.v1.servers import server_router
 from arservercontroller.api.v1.users import roles_router, users_router
 from arservercontroller.core.config import BaseConfig, DevelopmentConfig, get_config
+from arservercontroller.core.errors import (
+    AppError,
+    ContainerNotFoundError,
+    ServerNotFoundError,
+)
 from arservercontroller.db.models.server import Server
 from arservercontroller.db.session import get_db
 from arservercontroller.services.controller import get_server_controller
@@ -47,7 +53,9 @@ async def lifespan(app: FastAPI):
         if server_controller.is_server_running(server):
             continue
 
-        await server_controller.start(server)
+        result = await server_controller.start(server)
+        if result.is_err():
+            raise result.error()
 
     db.close()
     yield
@@ -61,6 +69,44 @@ app: FastAPI = FastAPI(
     redoc_url=None,
     debug=is_dev,
 )
+
+
+@app.exception_handler(Exception)
+def unhandled_exception_handler(_req: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled application exception", exc_info=exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error"},
+    )
+
+
+@app.exception_handler(AppError)
+def app_error_handler(_req: Request, exc: AppError) -> JSONResponse:
+    logger.error(f"AppError: {exc!s}")
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+
+@app.exception_handler(ContainerNotFoundError)
+def server_not_found_error_handler(
+    _req: Request, exc: ServerNotFoundError
+) -> JSONResponse:
+    logger.error(f"{exc!s} (server_id={exc.server_id})")
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": str(exc), "serverId": exc.server_id},
+    )
+
+
+@app.exception_handler(ContainerNotFoundError)
+def container_not_found_error_handler(
+    _req: Request, exc: ContainerNotFoundError
+) -> JSONResponse:
+    logger.error(f"{exc!s} (container_id={exc.container_id})")
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": str(exc), "containerId": exc.container_id},
+    )
+
 
 app.add_middleware(
     CORSMiddleware,
