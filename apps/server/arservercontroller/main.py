@@ -34,8 +34,73 @@ logger.info("Logger initialized, starting app...")
 make_directories(logger)
 
 
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title=APP_NAME,
+        version=config.VERSION,
+        lifespan=lifespan,
+        docs_url="/docs" if is_dev else None,
+        redoc_url=None,
+        debug=is_dev,
+    )
+
+    @app.exception_handler(Exception)
+    def unhandled_exception_handler(_req: Request, exc: Exception) -> JSONResponse:
+        logger.exception("Unhandled application exception", exc_info=exc)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Internal server error"},
+        )
+
+    @app.exception_handler(AppError)
+    def app_error_handler(_req: Request, exc: AppError) -> JSONResponse:
+        logger.error(f"AppError: {exc!s}")
+        return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
+    @app.exception_handler(ContainerNotFoundError)
+    def server_not_found_error_handler(
+        _req: Request, exc: ServerNotFoundError
+    ) -> JSONResponse:
+        logger.error(f"{exc!s} (server_id={exc.server_id})")
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": str(exc), "serverId": exc.server_id},
+        )
+
+    @app.exception_handler(ContainerNotFoundError)
+    def container_not_found_error_handler(
+        _req: Request, exc: ContainerNotFoundError
+    ) -> JSONResponse:
+        logger.error(f"{exc!s} (container_id={exc.container_id})")
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": str(exc), "containerId": exc.container_id},
+        )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.CORS_ORIGINS,
+        allow_credentials=config.CORS_ALLOW_CREDS,
+        allow_methods=config.CORS_METHODS,
+        allow_headers=config.CORS_HEADERS,
+    )
+
+    if not is_dev:
+        app.frontend("/", directory=config.FRONTEND_DIST_DIR)
+
+    @app.get("/health")
+    async def healthcheck() -> str:
+        return "OK"
+
+    app.include_router(router=server_router, prefix=config.API_V1_STR)
+    app.include_router(router=users_router, prefix=config.API_V1_STR)
+    app.include_router(router=roles_router, prefix=config.API_V1_STR)
+
+    return app
+
+
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI):
     db = next(get_db())
     docker_client = get_docker_client()
     docker_manager = get_docker_manager(docker_client)
@@ -53,80 +118,19 @@ async def lifespan(app: FastAPI):
         if server_controller.is_server_running(server):
             continue
 
-        result = await server_controller.start(server)
-        if result.is_err():
-            raise result.error()
+        try:
+            result = await server_controller.start(server)
+            if result.is_err():
+                raise result.error()
+
+        except AppError as e:
+            logger.exception(f"Error trying to start server '{server.id}'", exc_info=e)
+            continue
 
     db.close()
     yield
 
 
-app: FastAPI = FastAPI(
-    title=APP_NAME,
-    version=config.VERSION,
-    lifespan=lifespan,
-    docs_url="/docs" if is_dev else None,
-    redoc_url=None,
-    debug=is_dev,
-)
-
-
-@app.exception_handler(Exception)
-def unhandled_exception_handler(_req: Request, exc: Exception) -> JSONResponse:
-    logger.exception("Unhandled application exception", exc_info=exc)
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error"},
-    )
-
-
-@app.exception_handler(AppError)
-def app_error_handler(_req: Request, exc: AppError) -> JSONResponse:
-    logger.error(f"AppError: {exc!s}")
-    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
-
-
-@app.exception_handler(ContainerNotFoundError)
-def server_not_found_error_handler(
-    _req: Request, exc: ServerNotFoundError
-) -> JSONResponse:
-    logger.error(f"{exc!s} (server_id={exc.server_id})")
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"detail": str(exc), "serverId": exc.server_id},
-    )
-
-
-@app.exception_handler(ContainerNotFoundError)
-def container_not_found_error_handler(
-    _req: Request, exc: ContainerNotFoundError
-) -> JSONResponse:
-    logger.error(f"{exc!s} (container_id={exc.container_id})")
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"detail": str(exc), "containerId": exc.container_id},
-    )
-
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=config.CORS_ORIGINS,
-    allow_credentials=config.CORS_ALLOW_CREDS,
-    allow_methods=config.CORS_METHODS,
-    allow_headers=config.CORS_HEADERS,
-)
-
-if not is_dev:
-    app.frontend("/", directory=config.FRONTEND_DIST_DIR)
-
-
-@app.get("/health")
-async def healthcheck() -> str:
-    return "OK"
-
-
-app.include_router(router=server_router, prefix=config.API_V1_STR)
-app.include_router(router=users_router, prefix=config.API_V1_STR)
-app.include_router(router=roles_router, prefix=config.API_V1_STR)
+app: FastAPI = create_app()
 
 logger.info("App started.")
