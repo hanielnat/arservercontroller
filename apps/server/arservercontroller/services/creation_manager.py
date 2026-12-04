@@ -84,8 +84,6 @@ class ServerCreationManager:
     async def _handle_creation_failed(
         self, server_id: UUID, container: Container | None
     ) -> None:
-        if not get_config().CLEAN_FAILED_CONTAINERS:
-            return
 
         try:
             with self._session_factory() as db:
@@ -94,6 +92,10 @@ class ServerCreationManager:
                     return
 
                 if container and container.id:
+                    if not get_config().CLEAN_FAILED_CONTAINERS:
+                        logger.debug(f"Would delete container '{container.short_id}'")
+                        return
+
                     profile_host = Path(get_directories().DS_PROFILES_DIR / server.name)
 
                     import shutil
@@ -106,7 +108,7 @@ class ServerCreationManager:
                 db.commit()
 
         except Exception as e:
-            logger.exception(e)
+            logger.exception("Error handling failed server creation", exc_info=e)
 
     async def _run_creation(
         self,
@@ -287,7 +289,7 @@ class ServerCreationManager:
             await event_bus.emit(creation_cancelled_ev, {"server_id": server_id})
             await self._handle_creation_failed(server_id, container)
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             await progress(
                 {
                     "phase": "manager",
