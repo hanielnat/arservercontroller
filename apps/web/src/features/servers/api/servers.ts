@@ -7,6 +7,7 @@ import {
     ServerOutSchema,
     ServersOutSchema,
     ServerStatusOutSchema,
+    parseServerError,
 } from "@/features/servers";
 import type {
     ServerConfig,
@@ -29,18 +30,21 @@ export const serversApi = {
     add: async (server: ServerConfigCreate, options?: ApiClientOptions) =>
         await apiClient<ServerConfig>("POST", "/servers", ServerConfigSchema, {
             body: server,
+            parseError: parseServerError,
             ...options,
         }),
 
     update: async (id: string, updated: ServerConfigUpdate, options?: ApiClientOptions) =>
         await apiClient<ServerOut>("PATCH", `/servers/${id}`, ServerOutSchema, {
             body: updated,
+            parseError: parseServerError,
             ...options,
         }),
 
     remove: async (id: string, force: boolean, options?: ApiClientOptions) =>
         await apiClient("DELETE", `/servers/${id}`, {
             params: { force },
+            parseError: parseServerError,
             ...options,
         }),
 
@@ -51,17 +55,27 @@ export const serversApi = {
         }),
 
     start: async (id: string, options?: ApiClientOptions) =>
-        await apiClient("POST", `/servers/${id}/start`, options),
+        await apiClient("POST", `/servers/${id}/start`, {
+            parseError: parseServerError,
+            ...options,
+        }),
 
     stop: async (id: string, options?: ApiClientOptions) =>
-        await apiClient("POST", `/servers/${id}/stop`, options),
+        await apiClient("POST", `/servers/${id}/stop`, {
+            parseError: parseServerError,
+            ...options,
+        }),
 
     restart: async (id: string, options?: ApiClientOptions) =>
-        await apiClient("POST", `/servers/${id}/restart`, options),
+        await apiClient("POST", `/servers/${id}/restart`, {
+            parseError: parseServerError,
+            ...options,
+        }),
 
     reloadConfig: async (id: string, config: Record<string, unknown>, options?: ApiClientOptions) =>
         await apiClient("POST", `/servers/${id}/config`, {
             body: config,
+            parseError: parseServerError,
             ...options,
         }),
 

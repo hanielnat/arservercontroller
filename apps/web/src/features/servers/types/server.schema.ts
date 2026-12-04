@@ -14,9 +14,13 @@ export const ServerStatusEnumSchema = z.enum([
 
 const versionSchema = z.string().min(3).default("0.1");
 
-const nameSchema = z.string().min(4).max(20).trim();
+export const ServerIdSchema = z.uuid();
 
-const portSchema = z.int().gt(PORT_MIN).lt(PORT_MAX);
+export const ContainerIdSchema = z.string().optional();
+
+export const NameSchema = z.string().min(4).max(20).trim();
+
+export const PortSchema = z.int().gt(PORT_MIN).lt(PORT_MAX);
 
 /** extraPorts list[tuple[str, int]] */
 export const ExtraPortSchema = z.tuple([z.string(), z.int().positive()]);
@@ -38,14 +42,14 @@ export const ServerStatusOutSchema = z.object({
 
 export const ServerConfigSchema = z.object({
     version: versionSchema,
-    id: z.uuid(),
-    containerId: z.string().optional(),
+    id: ServerIdSchema,
+    containerId: ContainerIdSchema,
 
-    name: nameSchema,
-    bindPort: portSchema,
+    name: NameSchema,
+    bindPort: PortSchema,
     bindAddress: z.ipv4().optional().nullable(),
-    a2sPort: portSchema.optional().nullable(),
-    rconPort: portSchema.optional().nullable(),
+    a2sPort: PortSchema.optional().nullable(),
+    rconPort: PortSchema.optional().nullable(),
 
     status: ServerStatusEnumSchema.optional(),
 
@@ -56,8 +60,8 @@ export const ServerConfigSchema = z.object({
 });
 
 export const ServerSchema = z.object({
-    id: z.uuid(),
-    name: nameSchema,
+    id: ServerIdSchema,
+    name: NameSchema,
     version: versionSchema,
     createdAt: z.number(),
     updatedAt: z.number(),
@@ -83,11 +87,11 @@ export const ExtraPortFormItemSchema = z.object({
 });
 
 export const ServerCreateFormSchema = z.object({
-    name: nameSchema,
-    bindPort: portSchema,
+    name: NameSchema,
+    bindPort: PortSchema,
     bindAddress: z.ipv4().optional(),
-    a2sPort: portSchema.optional(),
-    rconPort: portSchema.optional(),
+    a2sPort: PortSchema.optional(),
+    rconPort: PortSchema.optional(),
 
     status: ServerStatusEnumSchema.optional(),
 
@@ -113,8 +117,8 @@ export const ServerUpdateFormSchema = ServerCreateFormSchema.omit({
     .partial()
     .extend({
         bindAddress: z.ipv4().optional().nullable(),
-        a2sPort: portSchema.optional().nullable(),
-        rconPort: portSchema.optional().nullable(),
+        a2sPort: PortSchema.optional().nullable(),
+        rconPort: PortSchema.optional().nullable(),
 
         commandLine: z.array(z.string()).optional().nullable(),
         environment: z
@@ -136,7 +140,7 @@ export const ServerUpdateFormSchema = ServerCreateFormSchema.omit({
                 }
             }),
 
-        containerId: z.string().optional().nullable(),
+        containerId: ContainerIdSchema.nullable(),
     });
 
 // #endregion
@@ -146,11 +150,11 @@ export const ServerUpdateFormSchema = ServerCreateFormSchema.omit({
 export const ServerConfigCreateSchema = z.object({
     version: versionSchema,
 
-    name: nameSchema,
-    bindPort: portSchema,
+    name: NameSchema,
+    bindPort: PortSchema,
     bindAddress: z.ipv4().optional().nullable(),
-    a2sPort: portSchema.optional().nullable(),
-    rconPort: portSchema.optional().nullable(),
+    a2sPort: PortSchema.optional().nullable(),
+    rconPort: PortSchema.optional().nullable(),
 
     commandLine: z.array(z.string()).optional().nullable(),
     environment: EnvironmentSchema.optional().nullable(),
@@ -159,7 +163,7 @@ export const ServerConfigCreateSchema = z.object({
 });
 
 export const ServerConfigUpdateSchema = ServerConfigCreateSchema.partial().extend({
-    containerId: z.string().optional().nullable(),
+    containerId: ContainerIdSchema.nullable(),
     reforgerConfig: z.record(z.string(), z.unknown()),
 });
 

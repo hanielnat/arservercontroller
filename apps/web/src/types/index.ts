@@ -5,4 +5,6 @@ export type WebSocketLike = WebSocket | MockWebSocket;
 export type EventSourceLike = EventSource | MockEventSource;
 
 export * from "./dashboard";
+export * from "./errors.schema";
+export * from "./errors";
 export * from "./nav-types";

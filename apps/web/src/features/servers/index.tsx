@@ -25,8 +25,10 @@ export * from "./pages/overview";
 export * from "./pages/server-info";
 export * from "./pages/settings";
 
-export * from "./types/server";
+export * from "./types/errors.schema";
+export * from "./types/errors";
 export * from "./types/server.schema";
+export * from "./types/server";
 
 export * from "./utils/servers";
 

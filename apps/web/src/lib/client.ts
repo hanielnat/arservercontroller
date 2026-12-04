@@ -9,12 +9,13 @@ export type ApiClientOptions = Omit<RequestInit, "method" | "body"> & {
     body?: unknown;
     params?: Record<string, string | number | boolean | undefined | null>;
     customFetch?: typeof fetch;
+    parseError?: (data: unknown, status: number) => Error;
 };
 
 export class ApiError extends Error {
     public status: number;
     public data?: unknown;
-    public detail?: unknown;
+    public detail?: string;
 
     constructor(message: string, status: number, data?: unknown) {
         super(message);
@@ -22,8 +23,11 @@ export class ApiError extends Error {
         this.status = status;
         this.data = data;
         this.detail =
-            typeof data === "object" && data !== null && "detail" in data
-                ? (data as { detail: unknown }).detail
+            typeof data === "object" &&
+            data !== null &&
+            "detail" in data &&
+            typeof data.detail === "string"
+                ? data.detail
                 : undefined;
     }
 }
@@ -70,7 +74,7 @@ export async function apiClient<T>(
         ? (maybeOptions ?? {})
         : ((schemaOrOptions as ApiClientOptions | undefined) ?? {});
 
-    const { body, params, headers, ...rest } = options;
+    const { body, params, headers, parseError, ...rest } = options;
 
     const requestHeaders = new Headers({
         Accept: "application/json",
@@ -103,15 +107,19 @@ export async function apiClient<T>(
     }
 
     if (!res.ok) {
-        const message =
+        if (parseError) {
+            throw parseError(data, res.status);
+        }
+
+        const detail =
             typeof data === "object" &&
             data !== null &&
-            "message" in data &&
-            typeof (data as { message: unknown }).message === "string"
-                ? (data as { message: string }).message
+            "detail" in data &&
+            typeof data.detail === "string"
+                ? data.detail
                 : res.statusText || "Request failed";
 
-        throw new ApiError(message, res.status, data);
+        throw new ApiError(detail, res.status, data);
     }
 
     try {

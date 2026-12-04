@@ -2,6 +2,14 @@ import { useMutationState } from "@tanstack/react-query";
 import * as React from "react";
 
 import { toast } from "@/components/ui/toast";
+import {
+  AgentRequestError,
+  ContainerNameAlreadyUsedError,
+  ContainerNotFoundError,
+  ContainerPortAlreadyUsedError,
+  ServerCreationError,
+  ServerNotFoundError,
+} from "@/features/servers/types/errors";
 
 interface ServerOperation {
   mutationId: number;
@@ -12,6 +20,46 @@ interface ServerOperation {
 }
 
 const STATUSES = ["pending", "success", "error"] as const;
+
+function getErrorMessage(error: unknown): string | undefined {
+  if (error instanceof ServerNotFoundError) {
+    return `Server "${error.serverId}" not found`;
+  }
+
+  if (error instanceof ServerCreationError) {
+    return `Creation of server "${error.serverId}" failed while in phase "${error.phase}"`;
+  }
+
+  if (error instanceof ContainerNotFoundError) {
+    return `Container "${error.containerId}" not found`;
+  }
+
+  if (error instanceof ContainerNameAlreadyUsedError) {
+    return `The name "${error.name}" is already in use by another container`;
+  }
+
+  if (error instanceof ContainerPortAlreadyUsedError) {
+    return `The port "${error.portType}: ${error.port}" is already in use by another container`;
+  }
+
+  if (error instanceof AgentRequestError) {
+    return `Server agent request to "${error.baseUrl}${error.endpoint}" failed`;
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  if (typeof error === "object" && error !== null && "detail" in error) {
+    const detail = error.detail;
+
+    if (typeof detail === "string") {
+      return detail;
+    }
+  }
+
+  return undefined;
+}
 
 export function PendingServerOperations() {
   const toastedStatuses = React.useRef(new Map<number, string>());
@@ -87,7 +135,7 @@ export function PendingServerOperations() {
         type: operation.status === "pending" ? "loading" : operation.status,
         title: operation.label,
         description:
-          operation.error?.message ??
+          getErrorMessage(operation.error) ??
           (operation.serverId ? `Server ${operation.serverId.slice(0, 8)}` : undefined),
         timeout: operation.status === "pending" ? 0 : 3000,
       });
