@@ -98,10 +98,7 @@ class ServerConfigCreate(ServerConfigBase):
 
 class ServerConfigUpdate(ServerConfigBase):
     # fmt: off
-    container_id: Annotated[
-        str | None,
-        Field(None, gt=0)
-    ] = None
+    container_id: str | None = None
 
     name: Annotated[  # ty: ignore[incompatible-attribute-override]
         str | None,
