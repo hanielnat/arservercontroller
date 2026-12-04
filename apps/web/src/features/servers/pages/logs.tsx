@@ -117,29 +117,25 @@ function parseLogLine(raw: string, origin: LogOrigin, level: LogEntry["level"]):
   };
 }
 
+const LOG_LEVEL_TO_TONE: Record<
+  LogLevel,
+  {
+    variant: NonNullable<VariantProps<typeof badgeVariants>["variant"]>;
+    border: string;
+  }
+> = {
+  "": {
+    variant: "muted",
+    border: "border-l-muted-foreground",
+  },
+  error: {
+    variant: "error",
+    border: "border-l-error-foreground",
+  },
+};
+
 function LogItem({ entry, showTimestamps }: { entry: LogEntry; showTimestamps: boolean }) {
-  const logLevelToTone = useCallback((level: LogLevel) => {
-    const levelToTone: Record<
-      LogLevel,
-      {
-        variant: NonNullable<VariantProps<typeof badgeVariants>["variant"]>;
-        border: string;
-      }
-    > = {
-      "": {
-        variant: "muted",
-        border: "border-l-muted-foreground",
-      },
-      error: {
-        variant: "error",
-        border: "border-l-error-foreground",
-      },
-    };
-    return levelToTone[level];
-  }, []);
-
-  const levelClass = logLevelToTone(entry.level);
-
+  const levelClass = LOG_LEVEL_TO_TONE[entry.level];
   return (
     <Item className="my-0 min-w-0 px-1 py-0">
       <ItemContent className="w-full min-w-0">
@@ -255,7 +251,7 @@ export function ServerLogs({
   const handleEventMessage = useCallback(
     (ev: MessageEvent<string>, origin: LogOrigin) => {
       const raw = ev.data;
-      const parsed = parseLogLine(raw, origin, "");
+      const parsed = parseLogLine(raw, origin, ev.type === "error" ? "error" : "");
       if (!parsed) {
         throw Error(`Failed to parse log message, raw: ${raw}`);
       }
@@ -272,7 +268,11 @@ export function ServerLogs({
 
   const handleEventError = useCallback(
     (error: Event, origin: LogOrigin) => {
-      if (error instanceof MessageEvent && typeof error.data === "string") {
+      if (
+        error instanceof MessageEvent &&
+        error.type === "error" &&
+        typeof error.data === "string"
+      ) {
         setAllLogs((prev) =>
           trimLogsToLimit(
             [
@@ -475,8 +475,8 @@ export function ServerLogs({
         ref={logScrollRef}
         onScroll={handleLogScroll}
         className="
-          bg-background ring-muted min-h-0 min-w-0 flex-1 overflow-y-auto rounded-md rounded-t-none p-0
-          ring
+          bg-background ring-muted min-h-0 min-w-0 flex-1 overflow-y-auto rounded-md rounded-t-none
+          p-0 ring
         "
       >
         <div className="mt-1 px-1 py-0">
