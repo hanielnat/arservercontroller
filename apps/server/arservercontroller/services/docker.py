@@ -243,7 +243,7 @@ class DockerContainerManager:
 
             return Ok(container)
 
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _ = await event_bus.emit(
                 container_creation_failed_ev, {"id": config.id, "error": err}
             )
@@ -251,7 +251,7 @@ class DockerContainerManager:
                 {
                     "phase": "docker",
                     "step": "error",
-                    "message": f"Container creation failed: {str(err)}",
+                    "message": f"Container creation failed: {err!s}",
                     "error": "true",
                 }
             )
@@ -350,6 +350,9 @@ class DockerContainerManager:
         self, container_name: str, force: bool, volumes: bool
     ) -> None:
         """Optimistic cleanup, remove if exists, ignore most errors."""
+        if not container_name:
+            return
+
         try:
             container = self.client.containers.get(container_name)
             container.remove(force=force, v=volumes)
