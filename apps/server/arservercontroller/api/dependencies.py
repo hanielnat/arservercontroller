@@ -7,6 +7,7 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from arservercontroller.core.config import get_config
+from arservercontroller.core.errors import AppError
 from arservercontroller.db.session import get_db
 from arservercontroller.schemas.user import UserOut
 
@@ -28,7 +29,7 @@ def get_docker_client() -> DockerClient:
         try:
             _docker_client = docker.from_env()
         except DockerException as e:
-            raise OSError(
+            raise AppError(
                 "Could not connect to docker daemon, can't create docker_client"
             ) from e
 
