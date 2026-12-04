@@ -4,6 +4,7 @@ import type { ServerStatusEnum, ServerStatusOut } from "@/features/servers";
 
 type Health = "Healthy" | "Unhealthy" | "Ignore" | "Unknown";
 type HealthType = Record<ServerStatusEnum, Health>;
+type ResourceType = keyof Omit<ServerStatusOut, "uptimeS">;
 type CompoundStatusType = {
     container: HealthType;
     agent: HealthType;
@@ -69,7 +70,7 @@ export function useHealth() {
     );
 
     const compoundStatusToHealth = useCallback(
-        (resource: keyof ServerStatusOut, status: ServerStatusEnum) => {
+        (resource: ResourceType, status: ServerStatusEnum) => {
             return COMPOUND_STATUS_TO_HEALTH[resource][status];
         },
         [],
@@ -137,7 +138,7 @@ export function useHealth() {
     );
 
     const compoundStatusToSeverity = useCallback(
-        (resource: keyof ServerStatusOut, status: ServerStatusEnum) => {
+        (resource: ResourceType, status: ServerStatusEnum) => {
             const health = compoundStatusToHealth(resource, status);
             return HEALTH_TO_SEVERITY[health];
         },
