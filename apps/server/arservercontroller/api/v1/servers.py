@@ -4,7 +4,6 @@ from asyncio import Queue
 from collections.abc import AsyncIterable
 from typing import Any
 
-from docker.errors import NotFound
 from fastapi import (
     APIRouter,
     HTTPException,
@@ -17,8 +16,8 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import UUID4
 from starlette.websockets import WebSocketState
 
-from arservercontroller.api.dependencies import DbSessionDep, DockerClientDep
 from arservercontroller.constants import ServerStatusEnum
+from arservercontroller.core.errors import AppError
 from arservercontroller.db.models.server import Server
 from arservercontroller.schemas.server import (
     ReforgerProcessStatusOut,
@@ -33,45 +32,22 @@ from arservercontroller.schemas.server_config import (
 )
 from arservercontroller.services.controller import ServerControllerDep
 from arservercontroller.services.creation_manager import ServerCreationManagerDep
-from arservercontroller.services.docker import DockerContainerManagerDep
 
 server_router = APIRouter(prefix="/servers", tags=["server"])
 
 
-def find_server_by_id(id: UUID4, db: DbSessionDep) -> Server:
-    model = db.get(Server, id)
-    if not model:
-        raise HTTPException(404, "Server not found.")
-
-    return model
-
-
-def ensure_container_exists(model: Server, docker_client: DockerClientDep) -> None:
-    container_id = model.serverConfigData.container_id
-    not_found = HTTPException(status.HTTP_404_NOT_FOUND, "container not found")
-
-    if len(container_id) > 0:
-        try:
-            _ = docker_client.containers.get(container_id)
-            return
-
-        except NotFound:
-            raise not_found
-
-    raise not_found
-
-
 @server_router.get("/")
-async def get_servers(db: DbSessionDep, offset: int = 0, limit: int = 5) -> ServersOut:
-    servers = db.query(Server).offset(offset).limit(limit).all()
+async def get_servers(
+    server_controller: ServerControllerDep, offset: int = 0, limit: int = 5
+) -> ServersOut:
+    servers = server_controller.get_servers(offset, limit)
     servers_out = [ServerOut.model_validate(server) for server in servers]
     return ServersOut(data=servers_out, count=len(servers_out))
 
 
 @server_router.post("/", status_code=status.HTTP_201_CREATED)
 async def add_server(
-    server_config: ServerConfigCreate,
-    server_controller: ServerControllerDep,
+    server_config: ServerConfigCreate, server_controller: ServerControllerDep
 ) -> ServerConfig:
     server_id = uuid.uuid4()
 
@@ -91,8 +67,7 @@ async def add_server(
 
 @server_router.post("/{server_id}/cancel")
 async def cancel_server_creation(
-    server_id: UUID4,
-    server_controller: ServerControllerDep,
+    server_id: UUID4, server_controller: ServerControllerDep
 ) -> dict[str, bool]:
     cancelled = await server_controller.try_cancel_creation(server_id)
     if not cancelled:
@@ -106,9 +81,7 @@ async def cancel_server_creation(
 
 @server_router.websocket("/ws/{server_id}/creation")
 async def websocket_server_creation_logs(
-    websocket: WebSocket,
-    server_id: UUID4,
-    creation_manager: ServerCreationManagerDep,
+    websocket: WebSocket, server_id: UUID4, creation_manager: ServerCreationManagerDep
 ) -> None:
     await websocket.accept()
 
@@ -122,7 +95,7 @@ async def websocket_server_creation_logs(
         if websocket.application_state == WebSocketState.CONNECTED:
             try:
                 await websocket.close()
-            except (WebSocketDisconnect, RuntimeError):
+            except WebSocketDisconnect, RuntimeError:
                 pass
 
 
@@ -131,59 +104,37 @@ async def update_server(
     server_id: UUID4,
     new_server: ServerConfigUpdate,
     server_controller: ServerControllerDep,
-    db: DbSessionDep,
-    docker_client: DockerClientDep,
 ) -> ServerOut:
-    model = find_server_by_id(server_id, db)
-    ensure_container_exists(model, docker_client)
-
-    result = await server_controller.try_update_server(model, new_server)
+    result = await server_controller.try_update_server(server_id, new_server)
     if result.is_err():
         raise result.error()
 
-    return ServerOut.model_validate(model)
+    return ServerOut.model_validate(
+        server_controller.get_server_by_id(server_id).value()
+    )
 
 
 @server_router.delete("/{server_id}")
 async def delete_server(
-    server_id: UUID4,
-    db: DbSessionDep,
-    server_controller: ServerControllerDep,
-    force: bool = False,
+    server_id: UUID4, server_controller: ServerControllerDep, force: bool = False
 ) -> None:
-    model = find_server_by_id(server_id, db)
-
-    result = await server_controller.try_remove_server(model, force)
+    result = await server_controller.try_remove_server(server_id, force)
     if result.is_err():
         raise result.error()
 
 
 @server_router.post("/{server_id}/start")
 async def start_server(
-    server_id: UUID4,
-    db: DbSessionDep,
-    server_controller: ServerControllerDep,
-    docker_client: DockerClientDep,
+    server_id: UUID4, server_controller: ServerControllerDep
 ) -> None:
-    model = find_server_by_id(server_id, db)
-    ensure_container_exists(model, docker_client)
-
-    result = await server_controller.start(model)
+    result = await server_controller.start(server_id)
     if result.is_err():
         raise result.error()
 
 
 @server_router.post("/{server_id}/stop")
-async def stop_server(
-    server_id: UUID4,
-    db: DbSessionDep,
-    server_controller: ServerControllerDep,
-    docker_client: DockerClientDep,
-) -> None:
-    model = find_server_by_id(server_id, db)
-    ensure_container_exists(model, docker_client)
-
-    result = await server_controller.stop(model)
+async def stop_server(server_id: UUID4, server_controller: ServerControllerDep) -> None:
+    result = await server_controller.stop(server_id)
     if result.is_err():
         raise result.error()
 
@@ -191,14 +142,9 @@ async def stop_server(
 @server_router.post("/{server_id}/restart")
 async def restart_server(
     server_id: UUID4,
-    db: DbSessionDep,
     server_controller: ServerControllerDep,
-    docker_client: DockerClientDep,
 ) -> None:
-    model = find_server_by_id(server_id, db)
-    ensure_container_exists(model, docker_client)
-
-    result = await server_controller.restart(model)
+    result = await server_controller.restart(server_id)
     if result.is_err():
         raise result.error()
 
@@ -207,46 +153,36 @@ async def restart_server(
 async def reload_config(
     server_id: UUID4,
     reforger_config: dict[str, Any],
-    db: DbSessionDep,
     server_controller: ServerControllerDep,
-    docker_client: DockerClientDep,
 ):
-    model = find_server_by_id(server_id, db)
-    ensure_container_exists(model, docker_client)
-
-    result = await server_controller.reload_config(model, reforger_config)
+    result = await server_controller.reload_config(server_id, reforger_config)
     if result.is_err():
         raise result.error()
 
 
 @server_router.get("/status/")
 async def server_process_status(
-    server_id: UUID4,
-    db: DbSessionDep,
-    server_controller: ServerControllerDep,
-    docker_manager: DockerContainerManagerDep,
+    server_id: UUID4, server_controller: ServerControllerDep
 ) -> ServerStatusOut:
-    model = find_server_by_id(server_id, db)
-
     container = (
         ServerStatusEnum.RUNNING
-        if server_controller.is_server_running(model)
+        if server_controller.is_server_running(server_id)
         else ServerStatusEnum.DEAD
     )
 
-    uptime = docker_manager.get_container_uptime_s(model.serverConfigData.container_id)
+    uptime = server_controller.get_server_uptime_s(server_id)
 
     agent = (
         ServerStatusEnum.RUNNING
-        if await server_controller.is_agent_running(model)
+        if await server_controller.is_agent_running(server_id)
         else ServerStatusEnum.DEAD
     )
 
     reforger = ReforgerProcessStatusOut(
-        pid=await server_controller.get_reforger_pid(model),
+        pid=await server_controller.get_reforger_pid(server_id),
         status=(
             ServerStatusEnum.RUNNING
-            if await server_controller.is_reforger_process_running(model)
+            if await server_controller.is_reforger_process_running(server_id)
             else ServerStatusEnum.DEAD
         ),
     )
@@ -260,21 +196,21 @@ async def server_process_status(
 async def stream_logs(
     request: Request,
     server_id: UUID4,
-    db: DbSessionDep,
     server_controller: ServerControllerDep,
-    docker_client: DockerClientDep,
     limit: int = 100,
     follow: bool = True,
 ) -> AsyncIterable[ServerSentEvent]:
-    model = find_server_by_id(server_id, db)
     queue: Queue[str | None] = Queue()
-    ensure_container_exists(model, docker_client)
 
     async def producer() -> None:
         try:
-            await server_controller.stream_reforger_logs(model, queue, limit, follow)
-        except Exception as e:
+            await server_controller.stream_reforger_logs(
+                server_id, queue, limit, follow
+            )
+
+        except AppError as e:
             await queue.put(f"[error] {e}")
+
         finally:
             await queue.put(None)  # sentinel
 
@@ -287,6 +223,12 @@ async def stream_logs(
 
             line = await queue.get()
             if line is None:
+                break
+
+            splitted = line.split(" ")
+            if splitted[0] == "[error]":
+                line = " ".join(splitted[1:])
+                yield ServerSentEvent(raw_data=line, event="error")
                 break
 
             yield ServerSentEvent(raw_data=line, event="log")
@@ -304,16 +246,12 @@ async def stream_logs(
 async def stream_container_logs(
     request: Request,
     server_id: UUID4,
-    db: DbSessionDep,
     server_controller: ServerControllerDep,
-    docker_client: DockerClientDep,
     tail: int = 100,
     follow: bool = True,
     show_timestamp: bool = False,
 ) -> AsyncIterable[ServerSentEvent]:
-    model = find_server_by_id(server_id, db)
     queue: Queue[dict[str, Any] | None] = Queue()
-    ensure_container_exists(model, docker_client)
 
     async def on_log(data: dict[str, Any]) -> None:
         if await request.is_disconnected():
@@ -322,7 +260,7 @@ async def stream_container_logs(
 
     task = asyncio.create_task(
         server_controller.stream_container_logs(
-            model, queue, on_log, tail, follow, show_timestamp
+            server_id, queue, on_log, tail, follow, show_timestamp
         )
     )
 

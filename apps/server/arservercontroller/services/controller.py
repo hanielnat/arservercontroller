@@ -30,8 +30,8 @@ from arservercontroller.utils.servers import make_command_line
 
 logger = get_logger(__name__)
 
-ControllerResult = Result[bool, AppError]
-ServerRef = UUID | Server
+type ControllerResult = Result[bool, AppError]
+type ServerRef = UUID | Server
 
 
 class ServerController:
@@ -139,13 +139,15 @@ class ServerController:
             return result
         model = model_result.value()
 
-        if not model.serverConfigData.container_id:
+        container_id = model.serverConfigData.container_id
+        if not container_id:
+            return result
+
+        if not self.container_exists(container_id):
             return result
 
         if (
-            self.docker_manager.is_container_running(
-                model.serverConfigData.container_id
-            )
+            self.docker_manager.is_container_running(container_id)
             and model.serverConfigData.status == ServerStatusEnum.RUNNING
         ):
             result = True
@@ -185,6 +187,18 @@ class ServerController:
     async def is_reforger_process_running(self, server: ServerRef) -> bool:
         pid, running = await self._get_reforger_process_status(server)
         return running and (pid is not None and pid > 0)
+
+    def get_server_uptime_s(self, server: ServerRef) -> int:
+        if not self.is_server_running(server):
+            return 0
+
+        model_result = self._get_model(server)
+        if model_result.is_err():
+            return 0
+
+        return self.docker_manager.get_container_uptime_s(
+            model_result.value().serverConfigData.container_id
+        )
 
     async def get_reforger_pid(self, server: ServerRef) -> int | None:
         pid, _ = await self._get_reforger_process_status(server)
@@ -332,8 +346,14 @@ class ServerController:
         return Ok(True)
 
     async def reload_config(
-        self, model: Server, config: dict[str, Any]
+        self, server: ServerRef, config: dict[str, Any]
     ) -> ControllerResult:
+        model_result = self._get_model(server)
+        if model_result.is_err():
+            return Err(model_result.error())
+
+        model = model_result.value()
+
         container_id = model.serverConfigData.container_id
         if not container_id:
             return Err(ContainerIdUndefinedError())
@@ -366,11 +386,19 @@ class ServerController:
             await agent.close()
 
     async def stream_reforger_logs(
-        self, model: Server, queue: Queue[str | None], limit: int, follow: bool
-    ):
-        container_id = model.serverConfigData.container_id
+        self, server: ServerRef, queue: Queue[str | None], limit: int, follow: bool
+    ) -> None:
+        model_result = self._get_model(server)
+        if model_result.is_err():
+            raise model_result.error()
 
-        ip_result = self.docker_manager.get_container_network_ip(container_id)
+        if not self.is_server_running(server):
+            raise ContainerNotRunningError()
+
+        model = model_result.value()
+        ip_result = self.docker_manager.get_container_network_ip(
+            model.serverConfigData.container_id
+        )
         if ip_result.is_err():
             raise ip_result.error()
 
@@ -388,17 +416,23 @@ class ServerController:
 
     async def stream_container_logs(
         self,
-        model: Server,
+        server: ServerRef,
         queue: Queue[dict[str, Any] | None],
         on_log: OnProgressCb,
         tail: int,
         follow: bool,
         show_timestamp: bool,
-    ):
-        container_id = model.serverConfigData.container_id
+    ) -> None:
+        model_result = self._get_model(server)
+        if model_result.is_err():
+            raise model_result.error()
 
+        model = model_result.value()
         try:
-            container = self._docker.containers.get(container_id)
+            if not self.is_server_running(server):
+                raise ContainerNotRunningError()
+
+            container = self._docker.containers.get(model.serverConfigData.container_id)
             await self.docker_manager.stream_container_logs(
                 container,
                 on_log=on_log,
@@ -406,10 +440,20 @@ class ServerController:
                 follow=follow,
                 show_timestamp=show_timestamp,
             )
+
+        except AppError as e:
+            await queue.put({"error": True, "message": str(e)})
+
         finally:
             await queue.put(None)  # sentinel
 
-    async def start(self, model: Server) -> ControllerResult:
+    async def start(self, server: ServerRef) -> ControllerResult:
+        model_result = self._get_model(server)
+        if model_result.is_err():
+            return Err(model_result.error())
+
+        model = model_result.value()
+
         container_id = model.serverConfigData.container_id
         if not self._is_container_id_valid(container_id):
             return Err(ContainerIdUndefinedError())
@@ -455,7 +499,13 @@ class ServerController:
         logger.info(f"Container started of server '{model.id}'")
         return Ok(True)
 
-    async def stop(self, model: Server) -> ControllerResult:
+    async def stop(self, server: ServerRef) -> ControllerResult:
+        model_result = self._get_model(server)
+        if model_result.is_err():
+            return Err(model_result.error())
+
+        model = model_result.value()
+
         container_id = model.serverConfigData.container_id
         if not self._is_container_id_valid(container_id):
             return Err(ContainerIdUndefinedError())
@@ -491,7 +541,13 @@ class ServerController:
         logger.info(f"Container of server '{model.id}' stopped.")
         return Ok(True)
 
-    async def restart(self, model: Server) -> ControllerResult:
+    async def restart(self, server: ServerRef) -> ControllerResult:
+        model_result = self._get_model(server)
+        if model_result.is_err():
+            return Err(model_result.error())
+
+        model = model_result.value()
+
         container_id = model.serverConfigData.container_id
         if not self._is_container_id_valid(container_id):
             return Err(ContainerIdUndefinedError())
