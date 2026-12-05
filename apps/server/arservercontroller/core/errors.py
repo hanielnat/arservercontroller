@@ -1,3 +1,4 @@
+import httpx
 from fastapi import status
 
 
@@ -65,10 +66,8 @@ class AgentError(AppError):
     pass
 
 
-class AgentRequestError(AgentError):
-    def __init__(self, message, base_url: str = "http://127.0.0.1", endpoint: str = ""):
-        self.base_url = base_url
-        self.endpoint = endpoint
-        super().__init__(
-            f"Error sending request to container agent (baseUrl='{self.base_url}', endpoint='{self.endpoint}'): {message}"
-        )
+class AgentHTTPError(AgentError):
+    def __init__(self, message: str, request: httpx.Request, response: httpx.Response):
+        self.request = request
+        self.response = response
+        super().__init__(f"Error sending request to container agent: {message}")

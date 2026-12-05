@@ -10,6 +10,7 @@ from arservercontroller.api.v1.servers import server_router
 from arservercontroller.api.v1.users import roles_router, users_router
 from arservercontroller.core.config import BaseConfig, DevelopmentConfig, get_config
 from arservercontroller.core.errors import (
+    AgentHTTPError,
     AppError,
     ContainerNotFoundError,
     ServerNotFoundError,
@@ -75,6 +76,24 @@ def create_app() -> FastAPI:
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": str(exc), "containerId": exc.container_id},
+        )
+
+    @app.exception_handler(AgentHTTPError)
+    def agent_http_error_handler(_req: Request, exc: AgentHTTPError) -> JSONResponse:
+        logger.error(exc)
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "detail": str(exc),
+                "request": {
+                    "method": exc.request.method,
+                    "url": str(exc.request.url),
+                },
+                "response": {
+                    "statusCode": exc.response.status_code,
+                    "elapsedMs": exc.response.elapsed.microseconds,
+                },
+            },
         )
 
     app.add_middleware(
