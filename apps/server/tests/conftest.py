@@ -4,6 +4,16 @@ from typing import Any
 import docker
 import pytest
 import pytest_asyncio
+from docker.client import DockerClient
+from docker.errors import DockerException
+from docker.models.containers import Container
+from fastapi.applications import FastAPI
+from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
+from sqlalchemy import create_engine
+from sqlalchemy.engine.base import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
 from arservercontroller.api.dependencies import get_docker_client
 from arservercontroller.db.base import Base
 from arservercontroller.db.session import get_db
@@ -20,16 +30,6 @@ from arservercontroller.services.docker import (
     DockerContainerManager,
     get_docker_manager,
 )
-from docker.client import DockerClient
-from docker.errors import DockerException
-from docker.models.containers import Container
-from fastapi.applications import FastAPI
-from fastapi.testclient import TestClient
-from pytest_mock import MockerFixture
-from sqlalchemy import create_engine
-from sqlalchemy.engine.base import Engine
-from sqlalchemy.orm import Session, sessionmaker
-
 from tests.constants import TestDirectories
 from tests.test_utils import TestUtils
 
@@ -37,7 +37,7 @@ from tests.test_utils import TestUtils
 # -------------------------------------------------------------------------------
 # sync fixtures
 @pytest.fixture(scope="session")
-def engine() -> Generator[Engine, Any, None]:
+def engine() -> Generator[Engine, Any]:
     """In-memory SQLite engine (reset per test session)."""
     engine = create_engine(
         "sqlite:///:memory:",
@@ -50,7 +50,7 @@ def engine() -> Generator[Engine, Any, None]:
 
 
 @pytest.fixture(scope="function")
-def db_session(engine: Engine) -> Generator[Session, None, None]:
+def db_session(engine: Engine) -> Generator[Session]:
     """Fresh DB session per test function (transaction rollback)."""
     connection = engine.connect()
     transaction = connection.begin()
@@ -66,10 +66,10 @@ def db_session(engine: Engine) -> Generator[Session, None, None]:
 # -------------------------------------------------------------------------------
 # dependency overrides
 @pytest.fixture
-def test_db(db_session: Session) -> Generator[Session, Any, None]:
+def test_db(db_session: Session) -> Generator[Session, Any]:
     """FastAPI dependency override for DB."""
 
-    def override_get_db() -> Generator[Session, Any, None]:
+    def override_get_db() -> Generator[Session, Any]:
         yield db_session
 
     fastapi_app.dependency_overrides[get_db] = override_get_db
@@ -81,14 +81,15 @@ def test_db(db_session: Session) -> Generator[Session, Any, None]:
 # -------------------------------------------------------------------------------
 # services, mocked and real
 @pytest.fixture(scope="session")
-def docker_client() -> Generator[docker.DockerClient, Any, None]:
+def docker_client() -> Generator[docker.DockerClient, Any]:
     """Real Docker client for integration tests (cleaned in test teardown)."""
-    client = docker.DockerClient.from_env(version="auto")
-
+    client: docker.DockerClient | None = None
     try:
+        client = docker.DockerClient.from_env(version="auto", timeout=2)
         client.ping()
     except DockerException:
-        client.close()
+        if client is not None:
+            client.close()
         pytest.skip("Docker daemon is unavailable")
 
     yield client
@@ -125,6 +126,7 @@ def docker_client() -> Generator[docker.DockerClient, Any, None]:
 
     shutil.rmtree(TestDirectories.CONTROLLER_DIR, ignore_errors=True)
     print(f"Removed test host directory: '{TestDirectories.CONTROLLER_DIR}'")
+    client.close()
 
 
 @pytest.fixture
@@ -136,7 +138,7 @@ def mock_docker_client(mocker: MockerFixture) -> Any:
 @pytest.fixture
 def docker_manager(
     docker_client: docker.DockerClient,
-) -> Generator[DockerContainerManager, Any, None]:
+) -> Generator[DockerContainerManager, Any]:
     docker_manager = DockerContainerManager(docker_client)
 
     yield docker_manager
@@ -153,7 +155,7 @@ async def async_docker_manager(docker_client: docker.DockerClient):
 def server_creation_manager(
     docker_manager: DockerContainerManager,
     test_db: Session,
-) -> Generator[ServerCreationManager, Any, None]:
+) -> Generator[ServerCreationManager, Any]:
     session_factory = sessionmaker(
         bind=test_db.get_bind(),
         autocommit=False,
@@ -191,7 +193,7 @@ def server_controller(
     docker_client: docker.DockerClient,
     docker_manager: DockerContainerManager,
     server_creation_manager: ServerCreationManager,
-) -> Generator[ServerController, Any, None]:
+) -> Generator[ServerController, Any]:
     """Real `ServerController`."""
     controller = ServerController(
         db=test_db,
@@ -247,7 +249,7 @@ def test_app(
     docker_manager: DockerContainerManager,
     server_creation_manager: ServerCreationManager,
     server_controller: ServerController,
-) -> Generator[FastAPI, Any, None]:
+) -> Generator[FastAPI, Any]:
     """FastAPI app with all dependencies overridden."""
 
     def override_docker_client() -> DockerClient:

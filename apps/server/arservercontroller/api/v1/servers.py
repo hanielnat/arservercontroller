@@ -69,7 +69,7 @@ async def add_server(
 async def cancel_server_creation(
     server_id: UUID4, server_controller: ServerControllerDep
 ) -> dict[str, bool]:
-    cancelled = await server_controller.try_cancel_creation(server_id)
+    cancelled = await server_controller.cancel_creation(server_id)
     if not cancelled:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
@@ -105,7 +105,7 @@ async def update_server(
     new_server: ServerConfigUpdate,
     server_controller: ServerControllerDep,
 ) -> ServerOut:
-    result = await server_controller.try_update_server(server_id, new_server)
+    result = await server_controller.update_server(server_id, new_server)
     if result.is_err():
         raise result.error()
 
@@ -118,7 +118,7 @@ async def update_server(
 async def delete_server(
     server_id: UUID4, server_controller: ServerControllerDep, force: bool = False
 ) -> None:
-    result = await server_controller.try_remove_server(server_id, force)
+    result = await server_controller.remove_server(server_id, force)
     if result.is_err():
         raise result.error()
 

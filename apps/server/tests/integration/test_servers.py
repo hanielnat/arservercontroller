@@ -2,9 +2,10 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from arservercontroller.utils.errors import Ok
 from fastapi import status
 from fastapi.testclient import TestClient
+
+from arservercontroller.utils.errors import Ok
 
 pytestmark = pytest.mark.integration
 
@@ -43,11 +44,15 @@ async def test_create_server_and_websocket_logs(client: TestClient, mocker) -> N
                 "final": "true",
             }
         )
-        return Ok(mock_container)
+        return mock_container
 
     mocker.patch(
         "arservercontroller.services.docker.DockerContainerManager.create_server_container",
         side_effect=side_effect,
+    )
+    mocker.patch(
+        "arservercontroller.services.docker.DockerContainerManager.get_container_network_ip",
+        return_value=Ok("127.0.0.1"),
     )
 
     # Mock asyncio.sleep to avoid waiting 2 seconds during tests
@@ -55,6 +60,7 @@ async def test_create_server_and_websocket_logs(client: TestClient, mocker) -> N
 
     # Mock the AgentClient HTTP requests to avoid actual outbound connections during integration test
     mock_agent_client = MagicMock()
+    mock_agent_client.is_ready = AsyncMock(return_value=True)
     mock_agent_client.start_server = AsyncMock(
         return_value={"status": "started", "pid": 1234}
     )
@@ -127,11 +133,25 @@ async def test_create_server_and_cancel_creation(client: TestClient, mocker) -> 
             pass
         await on_progress({"phase": "docker", "step": "create", "message": "creating"})
         await on_progress({"phase": "docker", "step": "created", "message": "created"})
-        return Ok(mock_container)
+        return mock_container
 
     mocker.patch(
         "arservercontroller.services.docker.DockerContainerManager.create_server_container",
         side_effect=side_effect,
+    )
+    mocker.patch(
+        "arservercontroller.services.docker.DockerContainerManager.get_container_network_ip",
+        return_value=Ok("127.0.0.1"),
+    )
+    mock_agent_client = MagicMock()
+    mock_agent_client.is_ready = AsyncMock(return_value=True)
+    mock_agent_client.start_server = AsyncMock(
+        return_value={"status": "started", "pid": 1234}
+    )
+    mock_agent_client.close = AsyncMock()
+    mocker.patch(
+        "arservercontroller.services.agent_client.AgentClient",
+        return_value=mock_agent_client,
     )
 
     payload = {

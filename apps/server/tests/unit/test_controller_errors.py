@@ -1,14 +1,15 @@
 from types import SimpleNamespace
 from typing import cast
-from uuid import uuid4
 
 import docker.errors
 import pytest
+from docker.client import DockerClient
+
 from arservercontroller.core.errors import ContainerIdUndefinedError
 from arservercontroller.db.models.server import Server
+from arservercontroller.schemas.server_config import ServerConfig
 from arservercontroller.services.controller import ServerController
 from arservercontroller.services.docker import DockerContainerManager
-from docker.client import DockerClient
 
 
 class FakeContainers:
@@ -24,21 +25,24 @@ class FakeContainers:
 
 def make_controller(containers: FakeContainers) -> ServerController:
     controller = ServerController.__new__(ServerController)
-    controller._docker = cast(
+    docker_client = cast(
         DockerClient,
         SimpleNamespace(containers=containers),
     )
+    controller._docker = docker_client
+    controller.docker_manager = DockerContainerManager(docker_client)
     return controller
 
 
 def make_model(container_id: str) -> Server:
-    return cast(
-        Server,
-        SimpleNamespace(
-            id=uuid4(),
-            serverConfigData=SimpleNamespace(container_id=container_id),
-        ),
+    config = ServerConfig(
+        name="test-server",
+        container_id=container_id,
+        reforger_config={},
     )
+    model = Server(id=config.id, name=config.name)
+    model.serverConfigData = config
+    return model
 
 
 def test_container_exists_returns_false_for_missing_container() -> None:

@@ -1,11 +1,8 @@
-import asyncio
 from asyncio import Queue
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
 
-import docker
-import docker.errors
 from fastapi import Depends
 
 from arservercontroller.api.dependencies import DbSessionDep, DockerClientDep
@@ -22,6 +19,7 @@ from arservercontroller.core.errors import (
 )
 from arservercontroller.db.models.server import Server
 from arservercontroller.schemas.server_config import ServerConfig, ServerConfigUpdate
+from arservercontroller.services.agent_client import agent_connection
 from arservercontroller.services.creation_manager import ServerCreationManagerDep
 from arservercontroller.services.docker import DockerContainerManagerDep, OnProgressCb
 from arservercontroller.services.logger import get_logger
@@ -62,14 +60,8 @@ class ServerController:
         self._db.delete(model)
         self._db.commit()
 
-    def _is_container_id_valid(self, container_id: str) -> bool:
-        return bool(container_id)
-
     def container_exists(self, container_id: str) -> bool:
-        try:
-            return bool(self._docker.containers.get(container_id))
-        except docker.errors.NotFound:
-            return False
+        return self.docker_manager.container_exists(container_id)
 
     def _get_model(self, server: ServerRef) -> Result[Server, ServerNotFoundError]:
         if isinstance(server, Server):
@@ -88,30 +80,22 @@ class ServerController:
 
         model = model_result.value()
 
+        if not self.is_server_running(server):
+            return result
+
         container_id = model.serverConfigData.container_id
-        if not self._is_container_id_valid(container_id):
+        if not container_id:
             return result
 
-        if not self.container_exists(container_id):
-            return result
-
-        ip_result = self.docker_manager.get_container_network_ip(container_id)
-        if ip_result.is_err():
-            raise ip_result.error()
-
-        from arservercontroller.services.agent_client import AgentClient
-
-        agent = AgentClient(ip_result.value(), model.serverConfigData.name)
-        try:
+        async with agent_connection(
+            self.docker_manager, container_id, model.name
+        ) as agent:
             reforger_status = await agent.get_status()
             pid: int | None = reforger_status["pid"]
             running: bool = reforger_status["running"]
 
             result = (pid, running)
             return result
-
-        finally:
-            await agent.close()
 
     def get_servers(self, offset: int = 0, limit: int = 5) -> list[Server]:
         return self._db.query(Server).offset(offset).limit(limit).all()
@@ -140,9 +124,6 @@ class ServerController:
         model = model_result.value()
 
         container_id = model.serverConfigData.container_id
-        if not container_id:
-            return result
-
         if not self.container_exists(container_id):
             return result
 
@@ -164,34 +145,20 @@ class ServerController:
         model = model_result.value()
 
         container_id = model.serverConfigData.container_id
-        if not self._is_container_id_valid(container_id):
-            return result
-
         if not self.container_exists(container_id):
             return result
 
-        ip_result = self.docker_manager.get_container_network_ip(container_id)
-        if ip_result.is_err():
-            raise ip_result.error()
-
-        from arservercontroller.services.agent_client import AgentClient
-
-        agent = AgentClient(ip_result.value(), model.serverConfigData.name)
-        try:
+        async with agent_connection(
+            self.docker_manager, container_id, model.name
+        ) as agent:
             result = await agent.is_ready()
             return result
-
-        finally:
-            await agent.close()
 
     async def is_reforger_process_running(self, server: ServerRef) -> bool:
         pid, running = await self._get_reforger_process_status(server)
         return running and (pid is not None and pid > 0)
 
     def get_server_uptime_s(self, server: ServerRef) -> int:
-        if not self.is_server_running(server):
-            return 0
-
         model_result = self._get_model(server)
         if model_result.is_err():
             return 0
@@ -218,9 +185,11 @@ class ServerController:
         self._db.commit()
         self._db.refresh(server)
 
-        await self.creation_manager.start_creation(
+        creation_result = await self.creation_manager.start_creation(
             server.id, config, get_config().CONTAINER_IMAGE_NAME
         )
+        if creation_result.is_err():
+            return Err(creation_result.error())
 
         logger.info(
             "Server creation started for '%s' (id: '%s')", config.name, server.id
@@ -229,7 +198,7 @@ class ServerController:
         out_server = ServerConfig.model_validate(obj=server.serverConfigData)
         return Ok(out_server)
 
-    async def try_remove_server(
+    async def remove_server(
         self, server: ServerRef, force: bool
     ) -> Result[bool, AppError]:
         model_result = self._get_model(server)
@@ -240,7 +209,7 @@ class ServerController:
         server_id = model.id
 
         container_id = model.serverConfigData.container_id
-        if not force and not self._is_container_id_valid(container_id):
+        if not force and not container_id:
             return Err(ContainerIdUndefinedError())
 
         stop_result = await self.stop(model)
@@ -255,14 +224,14 @@ class ServerController:
         logger.info(f"Server removed (id='{model.id}')")
         return Ok(True)
 
-    async def try_cancel_creation(self, server_id: UUID) -> bool:
+    async def cancel_creation(self, server_id: UUID) -> bool:
         cancelled = self.creation_manager.cancel_creation(server_id)
         if cancelled:
             logger.info(f"Creation cancelled for server id '{server_id}'")
 
         return cancelled
 
-    def needs_recreate(self, old: ServerConfig, update: dict[str, Any]) -> bool:
+    def _needs_recreate(self, old: ServerConfig, update: dict[str, Any]) -> bool:
         for field in RECREATE_FIELDS:
             if field not in update:
                 continue
@@ -272,7 +241,7 @@ class ServerController:
 
         return False
 
-    async def try_update_server(
+    async def update_server(
         self, server: ServerRef, new_server: ServerConfigUpdate
     ) -> Result[bool, AppError]:
         model_result = self._get_model(server)
@@ -289,13 +258,10 @@ class ServerController:
         current_name = model.serverConfigData.name
         updated_name = str(update_data.get("name", current_name))
         name_changed = current_name != updated_name
-        recreate = self.needs_recreate(current, update_data)
+        recreate = self._needs_recreate(current, update_data)
         was_running = self.is_server_running(server_id)
 
         container_id = current.container_id
-        if not self._is_container_id_valid(container_id):
-            return Err(ContainerIdUndefinedError())
-
         if not self.container_exists(container_id):
             return Err(ContainerNotFoundError(container_id))
 
@@ -326,9 +292,11 @@ class ServerController:
             self._db.commit()
             self._db.refresh(model)
 
-            await self.creation_manager.start_creation(
+            creation_result = await self.creation_manager.start_creation(
                 model.id, model.serverConfigData, get_config().CONTAINER_IMAGE_NAME
             )
+            if creation_result.is_err():
+                return Err(creation_result.error())
 
             return Ok(True)
 
@@ -336,7 +304,7 @@ class ServerController:
         model.serverConfigData = updated
 
         soft_reload_fields = {"command_line", "reforger_config"}
-        if was_running and soft_reload_fields & update_data.keys():
+        if soft_reload_fields & update_data.keys():
             reload_result = await self.reload_config(model, updated.reforger_config)
             if reload_result.is_err():
                 return Err(reload_result.error())
@@ -355,21 +323,39 @@ class ServerController:
         model = model_result.value()
 
         container_id = model.serverConfigData.container_id
-        if not container_id:
-            return Err(ContainerIdUndefinedError())
+        if not self.container_exists(container_id):
+            return Err(ContainerNotFoundError(container_id))
 
-        # get container IPAddress to call `/reload` endpoint
-        ip_result = self.docker_manager.get_container_network_ip(container_id)
-        if ip_result.is_err():
-            raise ip_result.error()
+        import json
 
-        ip_address: str = ip_result.value()
+        # write the config file if the server is not running
+        if not self.is_server_running(server):
+            profile = get_directories().DS_PROFILES_DIR / model.serverConfigData.name
+            config_host = profile / "config.json"
 
-        # import AgentClient and ask to reload the server with new config and launch options
-        from arservercontroller.services.agent_client import AgentClient
+            if not config_host.exists():
+                return Err(
+                    AppError(
+                        f"Server config file does not exists (serverId='{model.id}', config='{config_host!s}')"
+                    )
+                )
 
-        agent = AgentClient(ip_address, model.serverConfigData.name)
-        try:
+            config_str = json.dumps(config, skipkeys=True, indent=4)
+            written = config_host.write_text(config_str, encoding="utf-8")
+            if written != len(config_str):
+                return Err(
+                    AppError(
+                        f"Incomplete config write (serverId='{model.id}', config='{config_host!s}')"
+                    )
+                )
+
+            logger.info(f"Server config written to '{config_host!s}'")
+            return Ok(True)
+
+        # create an agent and ask to reload the server with new config and launch options
+        async with agent_connection(
+            self.docker_manager, container_id, model.name
+        ) as agent:
             config_path = f"/home/{model.serverConfigData.name}/config.json"
             command_line = make_command_line(
                 model.serverConfigData.name,
@@ -378,12 +364,12 @@ class ServerController:
                 model.serverConfigData.command_line,
             )
 
-            await agent.reload_config(command_line, config_path, config)
+            result = await agent.reload_config(command_line, config_path, config)
 
-            logger.info(f"Server config reloaded (server_id='{model.id}')")
+            logger.info(
+                f"Server config reloaded (server_id='{model.id}', result='{json.dumps(result)}')"
+            )
             return Ok(True)
-        finally:
-            await agent.close()
 
     async def stream_reforger_logs(
         self, server: ServerRef, queue: Queue[str | None], limit: int, follow: bool
@@ -396,23 +382,11 @@ class ServerController:
             raise ContainerNotRunningError()
 
         model = model_result.value()
-        ip_result = self.docker_manager.get_container_network_ip(
-            model.serverConfigData.container_id
-        )
-        if ip_result.is_err():
-            raise ip_result.error()
-
-        ip_address: str = ip_result.value()
-
-        from arservercontroller.services.agent_client import AgentClient
-
-        agent = AgentClient(ip_address, model.serverConfigData.name)
-        try:
+        async with agent_connection(
+            self.docker_manager, model.serverConfigData.container_id, model.name
+        ) as agent:
             async for i in agent.stream_logs(limit, follow):
                 await queue.put(i)
-
-        finally:
-            await agent.close()
 
     async def stream_container_logs(
         self,
@@ -455,7 +429,7 @@ class ServerController:
         model = model_result.value()
 
         container_id = model.serverConfigData.container_id
-        if not self._is_container_id_valid(container_id):
+        if not container_id:
             return Err(ContainerIdUndefinedError())
 
         if not self.docker_manager.is_container_running(container_id):
@@ -464,19 +438,9 @@ class ServerController:
             if started.is_err():
                 raise started.error()
 
-        ip_result = self.docker_manager.get_container_network_ip(container_id)
-        if ip_result.is_err():
-            raise ip_result.error()
-
-        from arservercontroller.services.agent_client import AgentClient
-
-        agent = AgentClient(ip_result.value(), model.serverConfigData.name)
-        try:
-            logger.info("Waiting for container agent to be ready...")
-            await asyncio.sleep(5.0)
-            if not await agent.is_ready():
-                return Err(AppError("Container agent is not ready"))
-
+        async with agent_connection(
+            self.docker_manager, container_id, model.name
+        ) as agent:
             await agent.start_server(
                 make_command_line(
                     model.serverConfigData.name,
@@ -485,8 +449,6 @@ class ServerController:
                     model.serverConfigData.command_line,
                 )
             )
-        finally:
-            await agent.close()
 
         container_status = self.docker_manager.container_status(container_id)
         if container_status.is_err():
@@ -507,24 +469,17 @@ class ServerController:
         model = model_result.value()
 
         container_id = model.serverConfigData.container_id
-        if not self._is_container_id_valid(container_id):
+        if not container_id:
             return Err(ContainerIdUndefinedError())
 
         if not self.docker_manager.is_container_running(container_id):
             return Err(ContainerNotRunningError())
 
         logger.info(f"Stopping container of server '{model.id}'")
-        ip_result = self.docker_manager.get_container_network_ip(container_id)
-        if ip_result.is_err():
-            raise ip_result.error()
-
-        from arservercontroller.services.agent_client import AgentClient
-
-        agent = AgentClient(ip_result.value(), model.serverConfigData.name)
-        try:
+        async with agent_connection(
+            self.docker_manager, container_id, model.name
+        ) as agent:
             await agent.stop_server()
-        finally:
-            await agent.close()
 
         stopped = await self.docker_manager.stop_container(container_id)
         if stopped.is_err():
@@ -549,46 +504,32 @@ class ServerController:
         model = model_result.value()
 
         container_id = model.serverConfigData.container_id
-        if not self._is_container_id_valid(container_id):
+        if not container_id:
             return Err(ContainerIdUndefinedError())
 
         try:
             logger.info(f"Restarting container of Server '{model.id}'")
 
-            ip_result = self.docker_manager.get_container_network_ip(container_id)
-            if ip_result.is_err():
-                raise ip_result.error()
-
-            ip_address: str = ip_result.value()
-
-            from arservercontroller.services.agent_client import AgentClient
-
-            # stop via agent before restart
-            agent = AgentClient(ip_address, model.serverConfigData.name)
-            try:
+            async with agent_connection(
+                self.docker_manager, container_id, model.name
+            ) as agent:
+                # stop via agent before restart
                 await agent.stop_server()
-            finally:
-                await agent.close()
 
-            # actual container restart
-            restarted = await self.docker_manager.restart_container(container_id)
-            if restarted.is_err():
-                raise restarted.error()
+                # actual container restart
+                restarted = await self.docker_manager.restart_container(container_id)
+                if restarted.is_err():
+                    raise restarted.error()
 
-            container_status = self.docker_manager.container_status(container_id)
-            if container_status.is_err():
-                raise container_status.error()
+                container_status = self.docker_manager.container_status(container_id)
+                if container_status.is_err():
+                    raise container_status.error()
 
-            model.serverConfigData = model.serverConfigData.model_copy(
-                update={"status": container_status.value()}
-            )
+                model.serverConfigData = model.serverConfigData.model_copy(
+                    update={"status": container_status.value()}
+                )
 
-            agent = AgentClient(ip_address, model.serverConfigData.name)
-            try:
-                await asyncio.sleep(5.0)
-                if not await agent.is_ready():
-                    return Err(AppError("Container agent is not ready"))
-
+                # start via agent
                 await agent.start_server(
                     make_command_line(
                         model.serverConfigData.name,
@@ -597,9 +538,6 @@ class ServerController:
                         model.serverConfigData.command_line,
                     )
                 )
-
-            finally:
-                await agent.close()
 
             container_status = self.docker_manager.container_status(container_id)
             if container_status.is_err():
@@ -611,7 +549,7 @@ class ServerController:
             self._db.refresh(model)
             self._db.commit()
 
-            logger.info(f"Container of Server '{container_id[:16]}...' restarted.")
+            logger.info(f"Container of Server '{container_id[:12]}...' restarted.")
             return Ok(True)
 
         except Exception:

@@ -11,6 +11,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from arservercontroller.constants import ServerStatusEnum
 from arservercontroller.core.config import get_config, get_directories
+from arservercontroller.core.errors import (
+    AgentHTTPError,
+    ServerCreationError,
+    ServerNotFoundError,
+)
 from arservercontroller.db.models.server import Server
 from arservercontroller.db.session import SessionLocal
 from arservercontroller.schemas.server_config import ServerConfig
@@ -22,6 +27,7 @@ from arservercontroller.services.docker import (
 )
 from arservercontroller.services.event_bus import event_bus
 from arservercontroller.services.logger import get_logger
+from arservercontroller.utils.errors import Err, Ok, Result
 from arservercontroller.utils.servers import make_command_line
 
 logger = get_logger(__name__)
@@ -48,6 +54,9 @@ class ServerCreationManager:
         self._tasks: dict[UUID, Task[None]] = {}
         self._background_logs: dict[UUID, Task[None]] = {}
 
+    def is_creating(self, server_id: UUID) -> bool:
+        return server_id in self._tasks
+
     def get_or_create_queue(self, server_id: UUID) -> Queue[ProgressData]:
         """Get or create log queue for a server."""
         if server_id not in self._queues:
@@ -57,8 +66,11 @@ class ServerCreationManager:
 
     async def start_creation(
         self, server_id: UUID, config: ServerConfig, image_name: str
-    ) -> None:
-        """Start async creation process for a server."""
+    ) -> Result[Task[None], ServerCreationError]:
+        """Start async creation process for a server and returns it's task."""
+
+        if self.is_creating(server_id):
+            return Err(ServerCreationError("Server already being created"))
 
         queue = self.get_or_create_queue(server_id)
 
@@ -74,12 +86,23 @@ class ServerCreationManager:
             self._run_creation(server_id, config, image_name, progress)
         )
         self._tasks[server_id] = task
+        task.add_done_callback(
+            lambda completed_task: self._cleanup_on_done(server_id, completed_task)
+        )
 
-        task.add_done_callback(lambda _: self._cleanup_on_done(server_id))
+        return Ok(task)
 
-    def _cleanup_on_done(self, server_id: UUID) -> None:
+    def _cleanup_on_done(self, server_id: UUID, task: Task[None]) -> None:
         """Remove tracking structures after task completes / is cancelled."""
+        _ = self._background_logs.pop(server_id, None)
         _ = self._tasks.pop(server_id, None)
+
+        if task.cancelled():
+            return
+
+        error = task.exception()
+        if error is not None:
+            logger.error("Server creation task failed", exc_info=error)
 
     async def _handle_creation_failed(
         self, server_id: UUID, container: Container | None
@@ -91,11 +114,7 @@ class ServerCreationManager:
                 if not server:
                     return
 
-                if container and container.id:
-                    if not get_config().CLEAN_FAILED_CONTAINERS:
-                        logger.debug(f"Would delete container '{container.short_id}'")
-                        return
-
+                if container and container.id and get_config().CLEAN_FAILED_CONTAINERS:
                     profile_host = Path(get_directories().DS_PROFILES_DIR / server.name)
 
                     import shutil
@@ -104,11 +123,32 @@ class ServerCreationManager:
 
                     await self.docker.remove_container_by_id(container.id, volumes=True)
 
-                db.delete(server)
+                if get_config().CLEAN_FAILED_CONTAINERS:
+                    db.delete(server)
+                else:
+                    self._update_server_status_in_session(
+                        server, ServerStatusEnum.EXITED
+                    )
                 db.commit()
 
         except Exception as e:
             logger.exception("Error handling failed server creation", exc_info=e)
+
+    def _update_server_status_in_session(
+        self, model: Server, status: ServerStatusEnum
+    ) -> None:
+        model.serverConfigData = model.serverConfigData.model_copy(
+            update={"status": status}
+        )
+
+    def _update_server_status(self, server_id: UUID, status: ServerStatusEnum) -> None:
+        with self._session_factory() as db:
+            model: Server | None = db.get(Server, server_id)
+            if not model:
+                raise ServerNotFoundError(str(server_id))
+
+            self._update_server_status_in_session(model, status)
+            db.commit()
 
     async def _run_creation(
         self,
@@ -141,121 +181,72 @@ class ServerCreationManager:
                 encoding="utf-8",
             )
 
-            container_result = await self.docker.create_server_container(
+            container = await self.docker.create_server_container(
                 image_name, config, progress
             )
-
-            if not container_result:
-                await progress(
-                    {
-                        "phase": "manager",
-                        "step": "fail",
-                        "message": "Container creation failed",
-                        "error": "true",
-                        "final": "true",
-                    }
+            container_id = container.id
+            if not container_id:
+                raise ServerCreationError(
+                    "Docker returned a container without an ID",
+                    str(server_id),
+                    "manager",
                 )
-
-                with self._session_factory() as db:
-                    db_server: Server | None = db.get(Server, server_id)
-                    if db_server and db_server.serverConfigData:
-                        db_server.serverConfigData = (
-                            db_server.serverConfigData.model_copy(
-                                update={"status": ServerStatusEnum.EXITED}
-                            )
-                        )
-                        db.commit()
-
-                raise container_result.error()
-
-            # success path
-            container = container_result.value()
-            container_id: str = container.id or ""
-
-            # start the container first and update it's status to running
-            started = await self.docker.start_container(container_id)
-            if not started:
-                logger.exception(started.error())
-                raise RuntimeError(f"Cannot start container: {started.error()}")
 
             # reload container state to set new status
             container.reload()
-            with self._session_factory() as db:
-                db_server: Server | None = db.get(Server, server_id)
-                if db_server and db_server.serverConfigData:
-                    db_server.serverConfigData = db_server.serverConfigData.model_copy(
-                        update={"status": container.status}
-                    )
-                    db.commit()
-
-            # get container IP to call the agent `/start` endpoint
-            await asyncio.sleep(1.0)
-
-            ip_result = self.docker.get_container_network_ip(container_id)
-            if ip_result.is_err():
-                logger.error(f"Container IP retrieval failed: {ip_result.error()}")
-                raise ip_result.error()
-
-            ip_address: str = ip_result.value()
-
-            await progress(
-                {
-                    "phase": "manager",
-                    "step": "agent_start",
-                    "message": f"Calling agent /start inside container ({ip_address})",
-                }
-            )
+            self._update_server_status(server_id, ServerStatusEnum(container.status))
 
             # import AgentClient and ask to start server
-            from arservercontroller.services.agent_client import AgentClient
+            from arservercontroller.services.agent_client import agent_connection
 
-            agent = AgentClient(ip_address, config.name)
-            try:
-                logger.info("Waiting for container agent to be ready...")
-                await asyncio.sleep(5.0)
-
-                if not await agent.is_ready():
-                    logger.fatal(
-                        "Container agent is not present or running, it must be running before starting the server."
+            async with agent_connection(
+                self.docker, container_id, config.name
+            ) as agent:
+                try:
+                    await progress(
+                        {
+                            "phase": "manager",
+                            "step": "agent_start",
+                            "message": f"Calling agent /start inside container ({container_id})",
+                        }
                     )
 
-                # call agent /start with launch options
-                agent_res = await agent.start_server(
-                    make_command_line(
-                        config.name,
-                        config.bind_port,
-                        config.a2s_port,
-                        config.command_line,
+                    # call agent /start with launch options
+                    agent_res = await agent.start_server(
+                        make_command_line(
+                            config.name,
+                            config.bind_port,
+                            config.a2s_port,
+                            config.command_line,
+                        )
                     )
-                )
 
-                await progress(
-                    {
-                        "phase": "manager",
-                        "step": "agent_started",
-                        "message": f"Agent started server process with PID {agent_res.get('pid')}",
-                    }
-                )
+                    await progress(
+                        {
+                            "phase": "manager",
+                            "step": "agent_started",
+                            "message": f"Agent started server process with PID {agent_res.get('pid')}",
+                        }
+                    )
 
-            except Exception as e:
-                logger.error(f"Failed to start server process via agent: {e}")
-                await progress(
-                    {
-                        "phase": "manager",
-                        "step": "agent_error",
-                        "message": f"Failed to start server via agent: {e!s}",
-                        "error": "true",
-                    }
-                )
-                raise
-
-            finally:
-                await agent.close()
+                except AgentHTTPError as e:
+                    logger.exception(
+                        "Failed to start server process via agent", exc_info=e
+                    )
+                    await progress(
+                        {
+                            "phase": "manager",
+                            "step": "agent_error",
+                            "message": f"Failed to start server via agent: {e!s}",
+                            "error": "true",
+                        }
+                    )
+                    raise
 
             with self._session_factory() as db:
                 server: Server | None = db.get(Server, server_id)
                 if not server or not server.serverConfigData:
-                    raise ValueError(f"Server '{server_id}' not found during creation")
+                    raise ServerNotFoundError(str(server_id))
 
                 server.serverConfigData = server.serverConfigData.model_copy(
                     update={"container_id": container.id}
@@ -288,13 +279,14 @@ class ServerCreationManager:
 
             await event_bus.emit(creation_cancelled_ev, {"server_id": server_id})
             await self._handle_creation_failed(server_id, container)
+            raise
 
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             await progress(
                 {
                     "phase": "manager",
                     "step": "error",
-                    "message": f"Unexpected error during creation: {exc}",
+                    "message": f"Unexpected error during creation: {exc!s}",
                     "error": "true",
                     "final": "true",
                 }
@@ -304,6 +296,7 @@ class ServerCreationManager:
                 creation_failed_ev, {"server_id": server_id, "error": str(exc)}
             )
             await self._handle_creation_failed(server_id, container)
+            raise
 
     def cancel_creation(self, server_id: UUID) -> bool:
         task = self._tasks.get(server_id)
@@ -316,11 +309,14 @@ class ServerCreationManager:
         """Stream logs to WebSocket until queue is closed or client disconnects."""
         queue = self.get_or_create_queue(server_id)
 
-        while True:
-            msg = await queue.get()
-            await websocket.send_json(msg)
-            if msg.get("final"):
-                break
+        try:
+            while True:
+                msg = await queue.get()
+                await websocket.send_json(msg)
+                if msg.get("final"):
+                    break
+        finally:
+            self._queues.pop(server_id, None)
 
 
 _server_creation_manager: ServerCreationManager | None = None

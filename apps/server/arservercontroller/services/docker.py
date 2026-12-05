@@ -19,6 +19,12 @@ from arservercontroller.api.dependencies import (
 )
 from arservercontroller.constants import AGENT_CONTAINER_NETWORK_NAME
 from arservercontroller.core.config import get_directories
+from arservercontroller.core.errors import (
+    AppError,
+    ContainerIdUndefinedError,
+    ContainerNotFoundError,
+    ContainerNotRunningError,
+)
 from arservercontroller.schemas.server_config import ServerConfig
 from arservercontroller.services.event_bus import event_bus
 from arservercontroller.services.logger import get_logger
@@ -28,6 +34,7 @@ logger = get_logger(__name__)
 
 type ProgressData = dict[str, str]
 type OnProgressCb = Callable[[ProgressData], Awaitable[None]]
+type DockerOperationResult = Result[bool, AppError]
 
 container_created_ev: str = "container_created"
 container_removed_ev: str = "container_removed"
@@ -40,145 +47,150 @@ class DockerContainerManager:
     def __init__(self, docker_client: docker.DockerClient):
         self.client: docker.DockerClient = docker_client
 
-    def container_status(self, id: str) -> Result[str, Exception]:
-        try:
-            status = self.client.containers.get(id).status
-            return Ok(status)
-
-        except (docker.errors.NotFound, docker.errors.APIError) as e:
-            logger.error(e)
-            return Err(e)
-
-    def get_container_uptime_s(self, id: str) -> int:
-        if len(id) == 0:
-            return 0
+    def _get_container(self, id: str) -> Result[Container, AppError]:
+        if not id:
+            return Err(ContainerIdUndefinedError())
 
         try:
-            container = self.client.containers.get(id)
-            container.reload()
+            return Ok(self.client.containers.get(id))
+        except docker.errors.NotFound:
+            return Err(ContainerNotFoundError(id))
 
-            if container.status != "running":
-                return 0
-
-            started_at_str = container.attrs["State"]["StartedAt"]
-            started_at = datetime.datetime.fromisoformat(started_at_str)
-
-            if started_at.tzinfo is None:
-                started_at = started_at.replace(tzinfo=datetime.UTC)
-
-            now = datetime.datetime.now(datetime.UTC)
-            uptime = int((now - started_at).total_seconds())
-            return max(uptime, 0)
-
-        except (docker.errors.NotFound, docker.errors.APIError) as e:
-            logger.error(f"Failed to get uptime for container '{id}': '{e}'")
-            return 0
-
-    def is_container_running(self, id: str) -> bool:
-        try:
-            return self.client.containers.get(id).status == "running"
-        except (docker.errors.NotFound, docker.errors.APIError) as e:
-            logger.error(e)
+    def container_exists(self, id: str) -> bool:
+        if not id:
             return False
 
-    async def start_container(self, id: str) -> Result[bool, Exception]:
-        try:
-            container = self.client.containers.get(id)
-            container.start()
-            container.reload()
-            return Ok(True)
+        container_result = self._get_container(id)
+        if container_result.is_err():
+            return False
 
-        except (docker.errors.NotFound, docker.errors.APIError) as e:
-            logger.error(e)
-            return Err(e)
+        return bool(container_result.value())
 
-    async def stop_container(self, id: str) -> Result[bool, Exception]:
-        try:
-            container = self.client.containers.get(id)
-            container.stop()
-            return Ok(True)
+    def container_status(self, id: str) -> Result[str, AppError]:
+        container_result = self._get_container(id)
+        if container_result.is_err():
+            return Err(container_result.error())
 
-        except (docker.errors.NotFound, docker.errors.APIError) as e:
-            logger.error(e)
-            return Err(e)
+        return Ok(container_result.value().status)
 
-    async def restart_container(self, id: str) -> Result[bool, Exception]:
-        try:
-            container = self.client.containers.get(id)
-            container.restart()
-            return Ok(True)
+    def get_container_uptime_s(self, id: str) -> int:
+        if not id:
+            return 0
 
-        except (docker.errors.NotFound, docker.errors.APIError) as e:
-            logger.error(e)
-            return Err(e)
+        container_result = self._get_container(id)
+        if container_result.is_err():
+            return 0
 
-    def get_or_create_agent_network(self) -> Network | None:
+        container = container_result.value()
+        container.reload()
+
+        if container.status != "running":
+            return 0
+
+        started_at_str = container.attrs["State"]["StartedAt"]
+        started_at = datetime.datetime.fromisoformat(started_at_str)
+
+        if started_at.tzinfo is None:
+            started_at = started_at.replace(tzinfo=datetime.UTC)
+
+        now = datetime.datetime.now(datetime.UTC)
+        uptime = int((now - started_at).total_seconds())
+        return max(uptime, 0)
+
+    def is_container_running(self, id: str) -> bool:
+        container_result = self._get_container(id)
+        if container_result.is_err():
+            return False
+
+        return container_result.value().status == "running"
+
+    async def start_container(self, id: str) -> DockerOperationResult:
+        container_result = self._get_container(id)
+        if container_result.is_err():
+            return Err(container_result.error())
+
+        container = container_result.value()
+        container.start()
+        container.reload()
+        return Ok(True)
+
+    async def stop_container(self, id: str) -> DockerOperationResult:
+        container_result = self._get_container(id)
+        if container_result.is_err():
+            return Err(container_result.error())
+
+        container = container_result.value()
+        container.stop()
+        return Ok(True)
+
+    async def restart_container(self, id: str) -> DockerOperationResult:
+        container_result = self._get_container(id)
+        if container_result.is_err():
+            return Err(container_result.error())
+
+        container = container_result.value()
+        container.restart()
+        return Ok(True)
+
+    def get_or_create_agent_network(self) -> Network:
         try:
             return self.client.networks.get(AGENT_CONTAINER_NETWORK_NAME)
-
         except docker.errors.NotFound:
             return self.client.networks.create(
-                name=AGENT_CONTAINER_NETWORK_NAME, driver="bridge", check_duplicate=True
+                name=AGENT_CONTAINER_NETWORK_NAME,
+                driver="bridge",
+                check_duplicate=True,
             )
 
-        except docker.errors.APIError as e:
-            logger.error(e)
-            return None
+    def get_container_network_ip(self, id: str) -> Result[str, AppError]:
+        if not id:
+            return Err(ContainerIdUndefinedError())
 
-    def get_container_network_ip(self, id: str) -> Result[str, Exception]:
+        container_result = self._get_container(id)
+        if container_result.is_err():
+            return Err(container_result.error())
+
+        container = container_result.value()
+        if container.status != "running":
+            return Err(ContainerNotRunningError())
+
+        container.reload()
+
         try:
-            if not id:
-                return Err(RuntimeError("Container ID invalid"))
+            networks: dict[str, Any] = container.attrs["NetworkSettings"]["Networks"]
 
-            if not self.is_container_running(id):
-                return Err(
-                    RuntimeError("Container must be running to get it's IP address")
-                )
+        except KeyError as e:
+            return Err(
+                AppError(f"Invalid NetworkSettings for container '{id[:12]}...': {e}")
+            )
 
-            container = self.client.containers.get(id)
+        agent_net = networks.get(AGENT_CONTAINER_NETWORK_NAME)
+        if not agent_net:
+            return Err(AppError("Agent network is missing in container attributes"))
+
+        ip: str | None = agent_net.get("IPAddress")
+        if not ip:  # retry
             container.reload()
-
-            try:
-                networks: dict[str, Any] = container.attrs["NetworkSettings"][
-                    "Networks"
-                ]
-            except KeyError as e:
-                return Err(
-                    RuntimeError(
-                        f"Invalid NetworkSettings for container '{id[:16]}...': {e}"
-                    )
+            agent_net = (
+                container.attrs["NetworkSettings"]["Networks"].get(
+                    AGENT_CONTAINER_NETWORK_NAME
                 )
+                or {}
+            )
+            ip = agent_net.get("IPAddress")
 
-            agent_net = networks.get(AGENT_CONTAINER_NETWORK_NAME)
+        if not ip:
+            return Err(AppError("Container has no IPAddress field"))
 
-            if not agent_net:
-                return Err(
-                    ValueError("Agent network is missing in container attributes")
-                )
-
-            ip: str | None = agent_net.get("IPAddress")
-            if not ip:  # retry
-                container.reload()
-                agent_net = (
-                    container.attrs["NetworkSettings"]["Networks"].get(
-                        AGENT_CONTAINER_NETWORK_NAME
-                    )
-                    or {}
-                )
-                ip = agent_net.get("IPAddress")
-
-            if not ip:
-                return Err(ValueError("Container has no IPAddress field"))
-
-            return Ok(ip)
-
-        except (docker.errors.NotFound, docker.errors.APIError) as e:
-            logger.error(e)
-            return Err(e)
+        return Ok(ip)
 
     async def create_server_container(
-        self, image_name: str, config: ServerConfig, on_progress: OnProgressCb
-    ) -> Result[Container, Exception]:
+        self,
+        image_name: str,
+        config: ServerConfig,
+        on_progress: OnProgressCb,
+        run: bool = True,
+    ) -> Container:
         """Create container and report progress."""
 
         await on_progress(
@@ -214,18 +226,23 @@ class DockerContainerManager:
         try:
             agent_net = self.get_or_create_agent_network()
             if not agent_net:
-                raise RuntimeError("Can't create container with no agent network")
+                raise AppError("Can't create container with no agent network")
 
-            container = self.client.containers.create(
-                image=image_name,
-                name=config.name,
-                ports=port_bindings,
-                network=agent_net.name,
-                volumes=volumes,
-                labels=labels,
-                detach=True,
-                environment=config.environment or {},
-            )
+            docker_args: dict[str, Any] = {
+                "image": image_name,
+                "name": config.name,
+                "ports": port_bindings,
+                "network": agent_net.name,
+                "volumes": volumes,
+                "labels": labels,
+                "detach": True,
+                "environment": config.environment or {},
+            }
+
+            if run:
+                container: Container = self.client.containers.run(**docker_args)
+            else:
+                container: Container = self.client.containers.create(**docker_args)
 
             if container and container.id:
                 _ = await event_bus.emit(
@@ -241,11 +258,11 @@ class DockerContainerManager:
                     }
                 )
 
-            return Ok(container)
+            return container
 
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             _ = await event_bus.emit(
-                container_creation_failed_ev, {"id": config.id, "error": err}
+                container_creation_failed_ev, {"id": config.id, "error": str(err)}
             )
             await on_progress(
                 {
@@ -255,7 +272,7 @@ class DockerContainerManager:
                     "error": "true",
                 }
             )
-            return Err(err)
+            raise
 
     async def stream_container_logs(
         self,
@@ -353,12 +370,16 @@ class DockerContainerManager:
         if not container_name:
             return
 
+        container_result = self._get_container(container_name)
+        if container_result.is_err():
+            return
+
+        container = container_result.value()
         try:
-            container = self.client.containers.get(container_name)
             container.remove(force=force, v=volumes)
 
-        except docker.errors.NotFound, docker.errors.APIError:
-            pass
+        except docker.errors.NotFound:
+            return
 
 
 _docker_manager: DockerContainerManager | None = None
