@@ -7,7 +7,6 @@ from fastapi.responses import JSONResponse
 
 from arservercontroller.api.dependencies import get_docker_client
 from arservercontroller.api.v1.servers import server_router
-from arservercontroller.api.v1.users import roles_router, users_router
 from arservercontroller.core.config import BaseConfig, DevelopmentConfig, get_config
 from arservercontroller.core.errors import (
     AgentHTTPError,
@@ -112,8 +111,6 @@ def create_app() -> FastAPI:
         return "OK"
 
     app.include_router(router=server_router, prefix=config.API_V1_STR)
-    app.include_router(router=users_router, prefix=config.API_V1_STR)
-    app.include_router(router=roles_router, prefix=config.API_V1_STR)
 
     return app
 

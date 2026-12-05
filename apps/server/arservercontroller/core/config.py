@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import arservercontroller
@@ -67,9 +67,6 @@ class BaseConfig(BaseSettings):
     )
 
     ENVIRONMENT: str
-    SECRET_KEY: str = Field(default="secretkey")
-    JWT_EXPIRE_MINUTES: int = 60 * 24 * 7
-
     # Application Settings
     VERSION: str = "0.0.1"
     API_V1_STR: str = "/api/v1"

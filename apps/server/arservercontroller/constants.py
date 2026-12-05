@@ -1,4 +1,4 @@
-from enum import Flag, StrEnum, auto
+from enum import StrEnum, auto
 
 AGENT_CONTAINER_NETWORK_NAME: str = "arserver-net"
 DEFAULT_CONTAINER_IMAGE_NAME: str = "arserver:latest"
@@ -26,20 +26,3 @@ RECREATE_FIELDS: frozenset[str] = frozenset(
         "extra_ports",
     }
 )
-
-
-class UserRoles(StrEnum):
-    ADMIN = auto()
-    MODERATOR = auto()
-    USER = auto()
-
-
-class RolePermissions(Flag):
-    READ_SERVERS = auto()
-    WRITE_SERVERS = auto()
-    READ_USERS = auto()
-    WRITE_USERS = auto()
-
-    RW_SERVERS = READ_SERVERS | WRITE_SERVERS
-    RW_USERS = READ_USERS | WRITE_USERS
-    RW_ALL = RW_SERVERS | RW_USERS
