@@ -39,7 +39,7 @@ class ServerEventBus:
             try:
                 await handler(data)
             except Exception:
-                pass
+                logger.exception("Event handler failed")
 
 
 event_bus: ServerEventBus = ServerEventBus()

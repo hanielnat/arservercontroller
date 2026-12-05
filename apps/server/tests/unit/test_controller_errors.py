@@ -3,13 +3,12 @@ from typing import cast
 
 import docker.errors
 import pytest
-from docker.client import DockerClient
-
 from arservercontroller.core.errors import ContainerIdUndefinedError
 from arservercontroller.db.models.server import Server
 from arservercontroller.schemas.server_config import ServerConfig
 from arservercontroller.services.controller import ServerController
 from arservercontroller.services.docker import DockerContainerManager
+from docker.client import DockerClient
 
 
 class FakeContainers:

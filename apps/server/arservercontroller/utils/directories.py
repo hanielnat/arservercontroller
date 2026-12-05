@@ -11,11 +11,10 @@ def _mkdir(directories: list[Path], logger: Logger):
             continue
 
         try:
-            logger.debug("Creating directory: '%s'" % path)
+            logger.debug("Creating directory: '%s'", path)
             Path.mkdir(path, parents=True, exist_ok=True)
-        except OSError as e:
-            logger.error("Error creating directory: '%s'" % path)
-            logger.exception(e)
+        except OSError:
+            logger.exception("Error creating directory: '%s'", path)
 
 
 def make_directories(logger: Logger):

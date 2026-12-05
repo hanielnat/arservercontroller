@@ -2,10 +2,9 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from arservercontroller.utils.errors import Ok
 from fastapi import status
 from fastapi.testclient import TestClient
-
-from arservercontroller.utils.errors import Ok
 
 pytestmark = pytest.mark.integration
 

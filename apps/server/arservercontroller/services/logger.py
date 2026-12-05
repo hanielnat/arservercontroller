@@ -1,7 +1,6 @@
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Optional
 
 from rich.console import Console
 from rich.logging import RichHandler
@@ -10,7 +9,7 @@ from rich.theme import Theme
 from arservercontroller.core.config import get_directories
 
 
-def get_logger(name: Optional[str] = None) -> logging.Logger:
+def get_logger(name: str | None = None) -> logging.Logger:
     """Get the logger instance for the ARServerController project.
     Args:
         name: (Optional[str], optional): Is the name of the logger module to display.
@@ -26,10 +25,7 @@ def get_logger(name: Optional[str] = None) -> logging.Logger:
     log_file_path = logs_dir / "arservercontroller.log"
 
     if not logs_dir.exists():
-        try:
-            Path.mkdir(logs_dir, parents=True, exist_ok=True)
-        except OSError as e:
-            raise e
+        Path.mkdir(logs_dir, parents=True, exist_ok=True)
 
     file_handler = RotatingFileHandler(
         filename=log_file_path,

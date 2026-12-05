@@ -4,16 +4,6 @@ from typing import Any
 import docker
 import pytest
 import pytest_asyncio
-from docker.client import DockerClient
-from docker.errors import DockerException
-from docker.models.containers import Container
-from fastapi.applications import FastAPI
-from fastapi.testclient import TestClient
-from pytest_mock import MockerFixture
-from sqlalchemy import create_engine
-from sqlalchemy.engine.base import Engine
-from sqlalchemy.orm import Session, sessionmaker
-
 from arservercontroller.api.dependencies import get_docker_client
 from arservercontroller.db.base import Base
 from arservercontroller.db.session import get_db
@@ -30,6 +20,16 @@ from arservercontroller.services.docker import (
     DockerContainerManager,
     get_docker_manager,
 )
+from docker.client import DockerClient
+from docker.errors import DockerException
+from docker.models.containers import Container
+from fastapi.applications import FastAPI
+from fastapi.testclient import TestClient
+from pytest_mock import MockerFixture
+from sqlalchemy import create_engine
+from sqlalchemy.engine.base import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
 from tests.constants import TestDirectories
 from tests.test_utils import TestUtils
 

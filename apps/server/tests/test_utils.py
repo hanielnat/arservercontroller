@@ -1,14 +1,14 @@
 import random
 import string
-from typing import Dict, Optional, Set, Tuple
+from typing import ClassVar
 
 
 class TestUtils:
     """Utility functions for test operations."""
 
-    _used_names: Set[str] = set()
-    _used_config_file_names: Set[str] = set()
-    _used_ports: Set[Tuple[str, int]] = set()
+    _used_names: ClassVar[set[str]] = set()
+    _used_config_file_names: ClassVar[set[str]] = set()
+    _used_ports: ClassVar[set[tuple[str, int]]] = set()
     _port_range: tuple[int, int] = (20000, 30000)
 
     @classmethod
@@ -48,7 +48,7 @@ class TestUtils:
 
     @classmethod
     def generate_unique_config_file_name(
-        cls, prefix: str = "testServerConfig", file_extension: Optional[str] = "json"
+        cls, prefix: str = "testServerConfig", file_extension: str | None = "json"
     ) -> str:
         """Generate a unique name for the config file of the ARServer to avoid testing conflicts.
 
@@ -90,7 +90,7 @@ class TestUtils:
         cls._used_config_file_names.clear()
 
     @classmethod
-    def generate_unique_server_port(cls, port_type: str = "tcp") -> Dict[str, int]:
+    def generate_unique_server_port(cls, port_type: str = "tcp") -> dict[str, int]:
         """Generate a unique random port number to avoid conflicts in tests.
 
         Args:

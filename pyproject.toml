@@ -1,6 +1,9 @@
 [tool.uv.workspace]
 members = ["./apps/server", "./apps/agent-service"]
 
+[tool.ruff]
+extend-exclude = ["**/alembic/**"]
+
 [tool.ty.analysis]
 return-type-inference = "always"
 
@@ -8,6 +11,7 @@ return-type-inference = "always"
 possibly-unresolved-reference = "warn"
 
 [tool.ty.src]
+exclude = ["./apps/server/alembic/**"]
 include = [
   "./apps/server",
   "./apps/server/tests",

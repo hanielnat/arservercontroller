@@ -3,9 +3,8 @@ from typing import cast
 
 import docker.errors
 import pytest
-from docker.client import DockerClient
-
 from arservercontroller.services.docker import DockerContainerManager
+from docker.client import DockerClient
 
 
 class FakeContainers:

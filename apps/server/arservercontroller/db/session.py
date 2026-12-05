@@ -1,6 +1,7 @@
-from typing import Any, Generator
+from collections.abc import Generator
+from typing import Any
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.orm.session import Session
 
@@ -16,7 +17,7 @@ SessionLocal: sessionmaker[Session] = sessionmaker(
 )
 
 
-def get_db() -> Generator[Session, Any, None]:
+def get_db() -> Generator[Session, Any]:
     db = SessionLocal()
     try:
         yield db

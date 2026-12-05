@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Generic, TypeVar
+from collections.abc import Callable
+from typing import Any, Generic, TypeVar
 
-__all__ = ("ResultAccessError", "Result", "Ok", "Err")
+__all__ = ("Err", "Ok", "Result", "ResultAccessError")
 
 _T = TypeVar("_T")
 _E = TypeVar("_E")
@@ -12,8 +13,6 @@ _U = TypeVar("_U")
 
 class ResultAccessError(Exception):
     """Raised when attempting to access an invalid Result state."""
-
-    pass
 
 
 class Result(ABC, Generic[_T, _E]):
@@ -45,22 +44,22 @@ class Result(ABC, Generic[_T, _E]):
         ...
 
     @abstractmethod
-    def map(self, func: Callable[[_T], _U]) -> "Result[_U, _E]":
+    def map(self, func: Callable[[_T], _U]) -> Result[_U, _E]:
         """Apply a function to the value if Ok, else return Err."""
         ...
 
     @abstractmethod
-    def then(self, func: Callable[[_T], "Result[_U, _E]"]) -> "Result[_U, _E]":
+    def then(self, func: Callable[[_T], Result[_U, _E]]) -> Result[_U, _E]:
         """Apply a function returning a Result to the value if Ok, else return Err."""
         ...
 
     @abstractmethod
-    def or_else(self, func: Callable[[_E], "Result[_T, _U]"]) -> "Result[_T, _U]":
+    def or_else(self, func: Callable[[_E], Result[_T, _U]]) -> Result[_T, _U]:
         """Apply a function returning a Result to the error if Err, else return Ok."""
         ...
 
     @abstractmethod
-    def __eq__(self, other: Any) -> bool:
+    def __eq__(self, other: object) -> bool:
         """Check if two Results are equal."""
         ...
 
@@ -75,22 +74,22 @@ class Result(ABC, Generic[_T, _E]):
         ...
 
     @abstractmethod
-    def __or__(self, func: Callable[[_E], "Result[_T, _U]"]) -> "Result[_T, _U]":
+    def __or__(self, func: Callable[[_E], Result[_T, _U]]) -> Result[_T, _U]:
         """Apply or_else using the | operator."""
         ...
 
     @abstractmethod
-    def __and__(self, func: Callable[[_T], "Result[_U, _E]"]) -> "Result[_U, _E]":
+    def __and__(self, func: Callable[[_T], Result[_U, _E]]) -> Result[_U, _E]:
         """Apply and_then using the & operator."""
         ...
 
     @classmethod
-    def success(cls, value: _T) -> "Result[_T, _E]":
+    def success(cls, value: _T) -> Result[_T, _E]:
         """Create an Ok Result with the given value."""
         return Ok(value)
 
     @classmethod
-    def fail(cls, error: _E) -> "Result[_T, _E]":
+    def fail(cls, error: _E) -> Result[_T, _E]:
         """Create an Err Result with the given error."""
         return Err(error)
 
@@ -98,8 +97,8 @@ class Result(ABC, Generic[_T, _E]):
 class Ok(Result[_T, _E]):
     """Represents a successful Result with a value."""
 
-    __slots__ = "_value"  # pyright: ignore[reportUnannotatedClassAttribute]
-    __match_args__ = ("_value",)  # pyright: ignore[reportUnannotatedClassAttribute]
+    __slots__: tuple[str, ...] = ("_value",)
+    __match_args__ = ("_value",)
 
     def __init__(self, value: _T) -> None:
         self._value: _T = value
@@ -119,16 +118,16 @@ class Ok(Result[_T, _E]):
     def value_or(self, default: _T) -> _T:
         return self._value
 
-    def map(self, func: Callable[[_T], _U]) -> "Result[_U, _E]":
+    def map(self, func: Callable[[_T], _U]) -> Result[_U, _E]:
         return Ok(func(self._value))
 
-    def then(self, func: Callable[[_T], "Result[_U, _E]"]) -> "Result[_U, _E]":
+    def then(self, func: Callable[[_T], Result[_U, _E]]) -> Result[_U, _E]:
         return func(self._value)
 
-    def or_else(self, func: Callable[[_E], "Result[_T, _U]"]) -> "Result":
+    def or_else(self, func: Callable[[_E], Result[_T, _U]]) -> Result:
         return self  # No-op for Ok
 
-    def __eq__(self, other: Any) -> bool:
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, Result):
             return False
         return isinstance(other, Ok) and self._value == other._value
@@ -139,10 +138,10 @@ class Ok(Result[_T, _E]):
     def __bool__(self) -> bool:
         return True
 
-    def __or__(self, func: Callable[[_E], "Result[_T, _U]"]) -> "Result":
+    def __or__(self, func: Callable[[_E], Result[_T, _U]]) -> Result:
         return self  # No-op for Ok
 
-    def __and__(self, func: Callable[[_T], "Result[_U, _E]"]) -> "Result[_U, _E]":
+    def __and__(self, func: Callable[[_T], Result[_U, _E]]) -> Result[_U, _E]:
         return self.then(func)
 
     def __repr__(self) -> str:
@@ -152,7 +151,7 @@ class Ok(Result[_T, _E]):
 class Err(Result[_T, _E]):
     """Represents a failed Result with an error."""
 
-    __slots__ = "_error"
+    __slots__: tuple[str, ...] = ("_error",)
     __match_args__ = ("_error",)
 
     def __init__(self, error: _E) -> None:
@@ -173,16 +172,16 @@ class Err(Result[_T, _E]):
     def value_or(self, default: _T) -> _T:
         return default
 
-    def map(self, func: Callable[[_T], _U]) -> "Result":
+    def map(self, func: Callable[[_T], _U]) -> Result:
         return self  # No-op for Err
 
-    def then(self, func: Callable[[_T], "Result[_U, _E]"]) -> "Result":
+    def then(self, func: Callable[[_T], Result[_U, _E]]) -> Result:
         return self  # No-op for Err
 
-    def or_else(self, func: Callable[[_E], "Result[_T, _U]"]) -> "Result[_T, _U]":
+    def or_else(self, func: Callable[[_E], Result[_T, _U]]) -> Result[_T, _U]:
         return func(self._error)
 
-    def __eq__(self, other: Any) -> bool:
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, Result):
             return False
 
@@ -206,10 +205,10 @@ class Err(Result[_T, _E]):
     def __bool__(self) -> bool:
         return False
 
-    def __or__(self, func: Callable[[_E], "Result[_T, _U]"]) -> "Result[_T, _U]":
+    def __or__(self, func: Callable[[_E], Result[_T, _U]]) -> Result[_T, _U]:
         return self.or_else(func)
 
-    def __and__(self, func: Callable[[_T], "Result[_U, _E]"]) -> "Result":
+    def __and__(self, func: Callable[[_T], Result[_U, _E]]) -> Result:
         return self  # No-op for Err
 
     def __repr__(self) -> str:
