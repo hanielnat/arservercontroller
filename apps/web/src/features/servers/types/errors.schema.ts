@@ -1,12 +1,7 @@
 import * as z from "zod";
 
-import {
-    ContainerIdSchema,
-    NameSchema,
-    PortSchema,
-    ServerIdSchema,
-} from "@/features/servers/types/server.schema";
-import { AppErrorSchema } from "@/types";
+import { NameSchema, PortSchema, ServerIdSchema } from "@/features/servers/types/server.schema";
+import { AppErrorSchema, StatusCodeSchema } from "@/types";
 
 export const ServerNotFoundErrorSchema = AppErrorSchema.extend({
     serverId: ServerIdSchema,
@@ -18,7 +13,7 @@ export const ServerCreationErrorSchema = AppErrorSchema.extend({
 });
 
 export const ContainerNotFoundErrorSchema = AppErrorSchema.extend({
-    containerId: ContainerIdSchema,
+    containerId: z.string(),
 });
 
 export const ContainerIdUndefinedErrorSchema = AppErrorSchema;
@@ -36,7 +31,13 @@ export const ContainerNotRunningErrorSchema = AppErrorSchema;
 
 export const AgentErrorSchema = AppErrorSchema;
 
-export const AgentRequestErrorSchema = AppErrorSchema.extend({
-    baseUrl: z.url(),
-    endpoint: z.string(),
+export const AgentHTTPErrorSchema = AgentErrorSchema.extend({
+    request: z.object({
+        method: z.string(),
+        url: z.url(),
+    }),
+    response: z.object({
+        statusCode: StatusCodeSchema,
+        elapsedMs: z.int().positive(),
+    }),
 });

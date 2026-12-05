@@ -3,7 +3,7 @@ import * as React from "react";
 
 import { toast } from "@/components/ui/toast";
 import {
-  AgentRequestError,
+  AgentHTTPError,
   ContainerNameAlreadyUsedError,
   ContainerNotFoundError,
   ContainerPortAlreadyUsedError,
@@ -42,8 +42,8 @@ function getErrorMessage(error: unknown): string | undefined {
     return `The port "${error.portType}: ${error.port}" is already in use by another container`;
   }
 
-  if (error instanceof AgentRequestError) {
-    return `Server agent request to "${error.baseUrl}${error.endpoint}" failed`;
+  if (error instanceof AgentHTTPError) {
+    return `Server agent "${error.request.method}" request to "${error.request.url}" failed in ${error.response.elapsedMs}ms. Response status: ${error.response.statusCode}`;
   }
 
   if (error instanceof Error) {

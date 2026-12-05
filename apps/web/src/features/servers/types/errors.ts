@@ -9,7 +9,7 @@ import {
     ContainerPortAlreadyUsedErrorSchema,
     ContainerNotRunningErrorSchema,
     AgentErrorSchema,
-    AgentRequestErrorSchema,
+    AgentHTTPErrorSchema,
 } from "@/features/servers";
 import { AppError, AppErrorSchema } from "@/types";
 
@@ -29,7 +29,7 @@ export type ContainerNotRunningErrorData = z.infer<typeof ContainerNotRunningErr
 
 export type AgentErrorData = z.infer<typeof AgentErrorSchema>;
 
-export type AgentRequestErrorData = z.infer<typeof AgentRequestErrorSchema>;
+export type AgentHTTPErrorData = z.infer<typeof AgentHTTPErrorSchema>;
 
 export class ServerNotFoundError extends AppError implements ServerNotFoundErrorData {
     readonly serverId: ServerNotFoundErrorData["serverId"];
@@ -92,61 +92,66 @@ export class ContainerNotRunningError extends AppError implements ContainerNotRu
 
 export class AgentError extends AppError implements AgentErrorData {}
 
-export class AgentRequestError extends AgentError implements AgentRequestErrorData {
-    readonly baseUrl: AgentRequestErrorData["baseUrl"];
-    readonly endpoint: AgentRequestErrorData["endpoint"];
+export class AgentHTTPError extends AgentError implements AgentHTTPErrorData {
+    readonly request: AgentHTTPErrorData["request"];
+    readonly response: AgentHTTPErrorData["response"];
 
-    constructor(data: AgentRequestErrorData) {
+    constructor(data: AgentHTTPErrorData) {
         super(data);
-        this.baseUrl = data.baseUrl;
-        this.endpoint = data.endpoint;
+        this.request = data.request;
+        this.response = data.response;
     }
 }
 
-export function parseServerError(data: unknown): AppError {
-    const serverNotFound = ServerNotFoundErrorSchema.safeParse(data);
+export function parseServerError(data: unknown, statusCode = 500): AppError {
+    const errorData =
+        typeof data === "object" && data !== null && !Array.isArray(data)
+            ? { ...data, statusCode: "statusCode" in data ? data.statusCode : statusCode }
+            : data;
+
+    const serverNotFound = ServerNotFoundErrorSchema.safeParse(errorData);
     if (serverNotFound.success) {
         return new ServerNotFoundError(serverNotFound.data);
     }
 
-    const serverCreation = ServerCreationErrorSchema.safeParse(data);
+    const serverCreation = ServerCreationErrorSchema.safeParse(errorData);
     if (serverCreation.success) {
         return new ServerCreationError(serverCreation.data);
     }
 
-    const containerNotFound = ContainerNotFoundErrorSchema.safeParse(data);
+    const containerNotFound = ContainerNotFoundErrorSchema.safeParse(errorData);
     if (containerNotFound.success) {
         return new ContainerNotFoundError(containerNotFound.data);
     }
 
-    const containerNameUsed = ContainerNameAlreadyUsedErrorSchema.safeParse(data);
+    const containerNameUsed = ContainerNameAlreadyUsedErrorSchema.safeParse(errorData);
     if (containerNameUsed.success) {
         return new ContainerNameAlreadyUsedError(containerNameUsed.data);
     }
 
-    const containerPortUsed = ContainerPortAlreadyUsedErrorSchema.safeParse(data);
+    const containerPortUsed = ContainerPortAlreadyUsedErrorSchema.safeParse(errorData);
     if (containerPortUsed.success) {
         return new ContainerPortAlreadyUsedError(containerPortUsed.data);
     }
 
-    const agentRequest = AgentRequestErrorSchema.safeParse(data);
-    if (agentRequest.success) {
-        return new AgentRequestError(agentRequest.data);
+    const agentHttp = AgentHTTPErrorSchema.safeParse(errorData);
+    if (agentHttp.success) {
+        return new AgentHTTPError(agentHttp.data);
     }
 
-    const baseError = AppErrorSchema.safeParse(data);
+    const baseError = AppErrorSchema.safeParse(errorData);
     if (baseError.success) {
         return new AppError(baseError.data);
     }
 
     return new AppError({
-        statusCode: 500,
         detail:
-            typeof data === "object" &&
-            data !== null &&
-            "detail" in data &&
-            typeof data.detail === "string"
-                ? data.detail
+            typeof errorData === "object" &&
+            errorData !== null &&
+            "detail" in errorData &&
+            typeof errorData.detail === "string"
+                ? errorData.detail
                 : "Unexpected server error",
+        statusCode,
     });
 }

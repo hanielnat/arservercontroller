@@ -1,8 +1,16 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
-import type { ServerConfig, ServersOut, ServerStatusOut } from "@/features/servers";
+import {
+    AgentHTTPError,
+    ContainerNameAlreadyUsedError,
+    ServerNotFoundError,
+    type ServerConfig,
+    type ServersOut,
+    type ServerStatusOut,
+} from "@/features/servers";
 import { serversApi } from "@/features/servers/api/servers";
 import { ApiError } from "@/lib/client";
+import { AppError } from "@/types";
 
 import { createMockFetch, createMockFetchError } from "../../../../tests/mock-fetch";
 import { mockServer, mockServerCreatedSchema } from "../fixtures/server";
@@ -66,15 +74,44 @@ describe("serversApi", () => {
     });
 
     it("remove propagates 404 from backend", async () => {
-        await expect(
-            serversApi.remove("missing", false, {
+        const error = await serversApi
+            .remove("missing", false, {
                 customFetch: createMockFetchError(404, {
                     detail: "Server not found",
+                    serverId,
                 }),
-            }),
-        ).rejects.toMatchObject({
-            status: 404,
+            })
+            .then(
+                () => undefined,
+                (caught: unknown) => caught,
+            );
+
+        expect(error).toBeInstanceOf(ServerNotFoundError);
+        expect(error).toMatchObject({
             detail: "Server not found",
+            serverId,
+            statusCode: 404,
+        });
+    });
+
+    it("add parses a container-name conflict as its custom error", async () => {
+        const error = await serversApi
+            .add(mockServerCreatedSchema(), {
+                customFetch: createMockFetchError(409, {
+                    detail: "Container name is already used",
+                    name: "test-server",
+                }),
+            })
+            .then(
+                () => undefined,
+                (caught: unknown) => caught,
+            );
+
+        expect(error).toBeInstanceOf(ContainerNameAlreadyUsedError);
+        expect(error).toMatchObject({
+            detail: "Container name is already used",
+            name: "test-server",
+            statusCode: 409,
         });
     });
 
@@ -114,9 +151,40 @@ describe("serversApi", () => {
                     detail: "Cannot start server",
                 }),
             }),
-        ).rejects.toMatchObject({
-            status: 500,
-            detail: "Cannot start server",
+        ).rejects.toMatchObject(new AppError({ detail: "Cannot start server", statusCode: 500 }));
+    });
+
+    it("start parses structured agent HTTP errors", async () => {
+        const error = await serversApi
+            .start(serverId, {
+                customFetch: createMockFetchError(502, {
+                    detail: "Agent returned an unsuccessful response",
+                    request: {
+                        method: "POST",
+                        url: "http://agent.local/start",
+                    },
+                    response: {
+                        statusCode: 500,
+                        elapsedMs: 125,
+                    },
+                }),
+            })
+            .then(
+                () => undefined,
+                (caught: unknown) => caught,
+            );
+
+        expect(error).toBeInstanceOf(AgentHTTPError);
+        expect(error).toMatchObject({
+            detail: "Agent returned an unsuccessful response",
+            request: {
+                method: "POST",
+                url: "http://agent.local/start",
+            },
+            response: {
+                statusCode: 500,
+                elapsedMs: 125,
+            },
         });
     });
 });
