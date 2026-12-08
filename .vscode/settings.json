@@ -55,7 +55,5 @@
     "source.format.oxc": "explicit",
     "source.organizeImports": "never"
   },
-  "tailwindCSS.validate": false,
-  "oxc.typeAware": true,
-  "oxc.path.tsgolint": "./apps/web/node_modules/oxlint-tsgolint/bin/tsgolint.js"
+  "tailwindCSS.validate": false
 }
