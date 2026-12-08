@@ -9,11 +9,13 @@ from arservercontroller.api.dependencies import DbSessionDep, DockerClientDep
 from arservercontroller.constants import RECREATE_FIELDS, ServerStatusEnum
 from arservercontroller.core.config import get_config, get_directories
 from arservercontroller.core.errors import (
+    AgentHTTPError,
     AppError,
     ContainerIdUndefinedError,
     ContainerNameAlreadyUsedError,
     ContainerNotFoundError,
     ContainerNotRunningError,
+    ContainerPortAlreadyUsedError,
     ServerCreationError,
     ServerNotFoundError,
 )
@@ -138,6 +140,9 @@ class ServerController:
     async def is_agent_running(self, server: ServerRef) -> bool:
         result: bool = False
 
+        if not self.is_server_running(server):
+            return result
+
         model_result = self._get_model(server)
         if model_result.is_err():
             return result
@@ -180,8 +185,50 @@ class ServerController:
         if self.is_container_name_already_used(server.name):
             return Err(ContainerNameAlreadyUsedError(server.name))
 
-        self._db.add(server)
+        if self.docker_manager.container_exists(server.name):
+            return Err(
+                AppError(
+                    "There is already a container using that name, try deleting it."
+                )
+            )
 
+        servers = self._db.query(Server).filter(Server.id != server.id).all()
+
+        requested_ports = {
+            "bindPort": config.bind_port,
+            "a2sPort": config.a2s_port,
+            "rconPort": config.rcon_port,
+        }
+        requested_ports.update(
+            {
+                f"extraPorts[{port_type}]": port
+                for port_type, port in config.extra_ports or []
+            }
+        )
+
+        for port_type, port in requested_ports.items():
+            if port is not None and list(requested_ports.values()).count(port) > 1:
+                return Err(ContainerPortAlreadyUsedError(port_type, port))
+
+        for existing in servers:
+            existing_config = existing.serverConfigData
+            existing_ports = {
+                "bindPort": existing_config.bind_port,
+                "a2sPort": existing_config.a2s_port,
+                "rconPort": existing_config.rcon_port,
+            }
+            existing_ports.update(
+                {
+                    f"extraPorts[{port_type}]": port
+                    for port_type, port in existing_config.extra_ports or []
+                }
+            )
+
+            for port_type, port in requested_ports.items():
+                if port is not None and port in existing_ports.values():
+                    return Err(ContainerPortAlreadyUsedError(port_type, port))
+
+        self._db.add(server)
         self._db.commit()
         self._db.refresh(server)
 
@@ -302,8 +349,17 @@ class ServerController:
         model.serverConfigData = updated
 
         soft_reload_fields = {"command_line", "reforger_config"}
+        if "reforger_config" in new_server.model_fields_set:
+            update_data["reforger_config"] = new_server.reforger_config
+
         if soft_reload_fields & update_data.keys():
-            reload_result = await self.reload_config(model, updated.reforger_config)
+            reload_result = await self.reload_config(
+                model,
+                update_data.get(
+                    "reforger_config", model.serverConfigData.reforger_config
+                ),
+            )
+
             if reload_result.is_err():
                 return Err(reload_result.error())
 
@@ -477,7 +533,10 @@ class ServerController:
         async with agent_connection(
             self.docker_manager, container_id, model.name
         ) as agent:
-            await agent.stop_server()
+            try:
+                await agent.stop_server()
+            except AgentHTTPError:
+                pass  # proceed to stop the container if it has no reforger process running
 
         stopped = await self.docker_manager.stop_container(container_id)
         if stopped.is_err():
