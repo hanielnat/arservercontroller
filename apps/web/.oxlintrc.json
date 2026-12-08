@@ -4,7 +4,7 @@
     "jsPlugins": ["eslint-plugin-better-tailwindcss"],
     "settings": {
         "better-tailwindcss": {
-            "cwd": "./apps/web",
+            "cwd": ".",
             "entryPoint": "./src/index.css"
         }
     },
