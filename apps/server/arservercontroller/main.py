@@ -19,7 +19,7 @@ from arservercontroller.db.session import get_db
 from arservercontroller.services.controller import get_server_controller
 from arservercontroller.services.creation_manager import get_server_creation_manager
 from arservercontroller.services.docker import get_docker_manager
-from arservercontroller.services.logger import get_logger
+from arservercontroller.services.logger import exception_location, get_logger
 from arservercontroller.utils.directories import make_directories
 
 APP_NAME: str = "arservercontroller"
@@ -54,14 +54,19 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(AppError)
     def app_error_handler(_req: Request, exc: AppError) -> JSONResponse:
-        logger.error(f"AppError: {exc!s}")
+        logger.error(
+            f"AppError: {exc!s}", extra={"exception_location": exception_location(exc)}
+        )
         return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
     @app.exception_handler(ContainerNotFoundError)
     def server_not_found_error_handler(
         _req: Request, exc: ServerNotFoundError
     ) -> JSONResponse:
-        logger.error(f"{exc!s} (server_id={exc.server_id})")
+        logger.error(
+            f"{exc!s} {f'(server_id={exc.server_id})' if exc.server_id else ''}",
+            extra={"exception_location": exception_location(exc)},
+        )
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": str(exc), "serverId": exc.server_id},
@@ -71,7 +76,10 @@ def create_app() -> FastAPI:
     def container_not_found_error_handler(
         _req: Request, exc: ContainerNotFoundError
     ) -> JSONResponse:
-        logger.error(f"{exc!s} (container_id={exc.container_id})")
+        logger.error(
+            f"{exc!s} {f'(container_id={exc.container_id})' if exc.container_id else ''}",
+            extra={"exception_location": exception_location(exc)},
+        )
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": str(exc), "containerId": exc.container_id},
@@ -79,7 +87,7 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(AgentHTTPError)
     def agent_http_error_handler(_req: Request, exc: AgentHTTPError) -> JSONResponse:
-        logger.error(exc)
+        logger.error(exc, extra={"exception_location": exception_location(exc)})
         return JSONResponse(
             status_code=exc.status_code,
             content={

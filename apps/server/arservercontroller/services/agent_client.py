@@ -67,7 +67,7 @@ class AgentClient:
     async def stop_server(self) -> dict[str, Any]:
         """Calls /stop endpoint to cleanly stop the game process."""
         url = "/stop"
-        logger.info(f"Calling agent /stop at {self.base_url}")
+        logger.debug(f"Calling agent /stop at {self.base_url}")
         response = await self.client.post(url)
         self._raise_for_status(response)
         return response.json()

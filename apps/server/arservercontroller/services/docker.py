@@ -27,10 +27,7 @@ from arservercontroller.core.errors import (
 )
 from arservercontroller.schemas.server_config import ServerConfig
 from arservercontroller.services.event_bus import event_bus
-from arservercontroller.services.logger import get_logger
 from arservercontroller.utils.errors import Err, Ok, Result
-
-logger = get_logger(__name__)
 
 type ProgressData = dict[str, str]
 type OnProgressCb = Callable[[ProgressData], Awaitable[None]]

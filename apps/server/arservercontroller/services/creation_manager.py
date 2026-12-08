@@ -26,7 +26,7 @@ from arservercontroller.services.docker import (
     ProgressData,
 )
 from arservercontroller.services.event_bus import event_bus
-from arservercontroller.services.logger import get_logger
+from arservercontroller.services.logger import exception_location, get_logger
 from arservercontroller.utils.errors import Err, Ok, Result
 from arservercontroller.utils.servers import make_command_line
 
@@ -102,7 +102,11 @@ class ServerCreationManager:
 
         error = task.exception()
         if error is not None:
-            logger.error("Server creation task failed", exc_info=error)
+            logger.error(
+                "Server creation task failed",
+                exc_info=error,
+                extra={"exception_location": exception_location(Exception(error))},
+            )
 
     async def _handle_creation_failed(
         self, server_id: UUID, container: Container | None
@@ -132,7 +136,11 @@ class ServerCreationManager:
                 db.commit()
 
         except Exception as e:
-            logger.exception("Error handling failed server creation", exc_info=e)
+            logger.exception(
+                "Error handling failed server creation",
+                exc_info=e,
+                extra={"exception_location": exception_location(e)},
+            )
 
     def _update_server_status_in_session(
         self, model: Server, status: ServerStatusEnum
@@ -230,9 +238,6 @@ class ServerCreationManager:
                     )
 
                 except AgentHTTPError as e:
-                    logger.exception(
-                        "Failed to start server process via agent", exc_info=e
-                    )
                     await progress(
                         {
                             "phase": "manager",

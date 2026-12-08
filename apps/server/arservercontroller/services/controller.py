@@ -191,9 +191,7 @@ class ServerController:
         if creation_result.is_err():
             return Err(creation_result.error())
 
-        logger.info(
-            "Server creation started for '%s' (id: '%s')", config.name, server.id
-        )
+        logger.info(f"Server creation started for '{config.name}' (id: '{server.id}')")
 
         out_server = ServerConfig.model_validate(obj=server.serverConfigData)
         return Ok(out_server)

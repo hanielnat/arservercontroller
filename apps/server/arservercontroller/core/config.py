@@ -1,4 +1,3 @@
-import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Self
@@ -56,17 +55,30 @@ def get_directories() -> Directories:
     return Directories.create()
 
 
-class BaseConfig(BaseSettings):
-    """Base application configuration class with common settings."""
+ENV_FILE = Path(get_directories().ROOT_DIR / ".env").resolve()
 
-    model_config = SettingsConfigDict(
+
+def _settings_config() -> SettingsConfigDict:
+    return SettingsConfigDict(
         extra="ignore",
         case_sensitive=False,
         env_ignore_empty=True,
-        env_file=Path(get_directories().ROOT_DIR / ".env").resolve(),
+        env_file=ENV_FILE,
     )
 
-    ENVIRONMENT: str
+
+class EnvironmentSettings(BaseSettings):
+    model_config = _settings_config()
+
+    ENVIRONMENT: str = "production"
+
+
+class BaseConfig(BaseSettings):
+    """Base application configuration class with common settings."""
+
+    model_config = _settings_config()
+
+    ENVIRONMENT: str = "production"
     # Application Settings
     VERSION: str = "0.0.1"
     API_V1_STR: str = "/api/v1"
@@ -159,7 +171,7 @@ config_dict: dict[str, type[BaseConfig]] = {
 @lru_cache
 def get_config() -> BaseConfig:
     """Get the appropriate configuration based on the environment."""
-    environment = os.getenv("ENVIRONMENT", "development").lower()
+    environment = EnvironmentSettings().ENVIRONMENT.lower()
 
     if environment not in config_dict:
         raise ValueError(f"Invalid environment: {environment}")
