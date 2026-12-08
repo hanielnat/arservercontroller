@@ -422,13 +422,13 @@ export function ServerCreationProgress({
       <Card
         className={cn(
           `
-            no-scrollbar bg-background mx-auto flex size-full flex-col overflow-y-auto p-1.5
+            mx-auto no-scrollbar flex size-full flex-col overflow-y-auto bg-background p-1.5
             transition-all
           `,
           hasError
-            ? "ring-error ring-2"
+            ? "ring-2 ring-error"
             : isDone
-              ? "ring-success/50 dark:ring-success ring-2"
+              ? "ring-2 ring-success/50 dark:ring-success"
               : undefined,
         )}
       >

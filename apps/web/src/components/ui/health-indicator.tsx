@@ -51,7 +51,7 @@ export function HealthIndicator({
         render={
           <Badge
             className={cn(
-              "flex items-center gap-2 hover:ring transition-all",
+              "flex items-center gap-2 transition-all hover:ring",
               badgeClass,
               className,
             )}

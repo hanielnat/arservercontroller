@@ -150,7 +150,7 @@ function LogItem({ entry, showTimestamps }: { entry: LogEntry; showTimestamps: b
           {showTimestamps && (
             <time
               className="
-                text-muted-foreground w-20 text-right font-mono whitespace-nowrap tabular-nums
+                w-20 text-right font-mono whitespace-nowrap text-muted-foreground tabular-nums
               "
             >
               {entry.timestamp}
@@ -349,8 +349,8 @@ export function ServerLogs({
     <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", className)}>
       <div
         className="
-          bg-background sticky top-0 left-0 m-0 flex flex-wrap items-center gap-2 rounded-t-md
-          border-b p-2
+          sticky top-0 left-0 m-0 flex flex-wrap items-center gap-2 rounded-t-md border-b
+          bg-background p-2
           sm:p-1.5
         "
       >
@@ -475,8 +475,8 @@ export function ServerLogs({
         ref={logScrollRef}
         onScroll={handleLogScroll}
         className="
-          bg-background ring-muted min-h-0 min-w-0 flex-1 overflow-y-auto rounded-md rounded-t-none
-          p-0 ring
+          min-h-0 min-w-0 flex-1 overflow-y-auto rounded-md rounded-t-none bg-background p-0 ring
+          ring-muted
         "
       >
         <div className="mt-1 px-1 py-0">
@@ -559,7 +559,7 @@ export function LogsPage() {
               onClose={() => setCurrentServer(null)}
             />
           ) : (
-            <Empty className="border-secondary bg-background border border-dashed">
+            <Empty className="border border-dashed border-secondary bg-background">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <ServerOffIcon />

@@ -557,7 +557,7 @@ export function UpdateServerForm({
           />
           <CollapsibleContent
             // oxlint-disable-next-line better-tailwindcss/enforce-consistent-line-wrapping
-            className="bg-muted/50 space-y-8 rounded-md rounded-t-none border border-t-0 p-4"
+            className="space-y-8 rounded-md rounded-t-none border border-t-0 bg-muted/50 p-4"
           >
             <FieldGroup>
               {/* Launch Options */}
