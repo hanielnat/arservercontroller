@@ -28,7 +28,6 @@ import {
   formValuesToUpdatePayload,
   ServerUpdateFormSchema,
   useUpdateServer,
-  useReloadServerConfig,
 } from "@/features/servers";
 import type { ServerConfig, ServerUpdateFormValues } from "@/features/servers";
 import { cn } from "@/lib/utils";
@@ -86,7 +85,6 @@ export function UpdateServerForm({
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(true);
   const [isConfigOpen, setIsConfigOpen] = useState(true);
   const update = useUpdateServer();
-  const reloadConfig = useReloadServerConfig();
 
   const defaultValues: ServerUpdateFormValues = {
     name: config?.name,
@@ -109,28 +107,8 @@ export function UpdateServerForm({
     },
 
     onSubmit: ({ value }) => {
-      const shouldReloadConfig = form.getFieldMeta("reforgerConfig")?.isDirty;
       const data = formValuesToUpdatePayload(value);
-
-      update.mutate(
-        { id: config?.id ?? "", data },
-        {
-          onSuccess: () => {
-            if (shouldReloadConfig) {
-              reloadConfig.mutate({
-                id: config?.id ?? "",
-                config: data.reforgerConfig,
-              });
-            }
-          },
-          onError: (error) =>
-            toast.add({
-              type: "error",
-              title: "Error updating server.",
-              description: error.message,
-            }),
-        },
-      );
+      update.mutate({ id: config?.id ?? "", data });
     },
   });
 
@@ -150,7 +128,7 @@ export function UpdateServerForm({
       return;
     }
 
-    form.handleSubmit();
+    void form.handleSubmit();
   };
 
   const handleFormReset = (ev: React.SubmitEvent<HTMLFormElement>) => {
@@ -231,7 +209,7 @@ export function UpdateServerForm({
               />
 
               <Input
-                value={String(value ?? "")}
+                value={JSON.stringify(value ?? "")}
                 onChange={(e) => updateValue(key, e.target.value)}
                 placeholder="value"
                 className="flex-1 font-mono"
@@ -577,8 +555,10 @@ export function UpdateServerForm({
               </Button>
             }
           />
-
-          <CollapsibleContent className="bg-muted/50 space-y-8 rounded-md rounded-t-none border border-t-0 p-4">
+          <CollapsibleContent
+            // oxlint-disable-next-line better-tailwindcss/enforce-consistent-line-wrapping
+            className="bg-muted/50 space-y-8 rounded-md rounded-t-none border border-t-0 p-4"
+          >
             <FieldGroup>
               {/* Launch Options */}
               <form.Field name="commandLine" mode="array" children={renderCommandline} />
