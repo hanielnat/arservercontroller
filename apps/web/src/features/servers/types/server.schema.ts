@@ -37,7 +37,7 @@ export const ServerStatusOutSchema = z.object({
     container: ServerStatusEnumSchema,
     agent: ServerStatusEnumSchema,
     reforger: ReforgerProcessStatusOutSchema,
-    uptimeS: z.int().positive(),
+    uptimeS: z.int().nonnegative(),
 });
 
 export const ServerConfigSchema = z.object({

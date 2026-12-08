@@ -1,8 +1,10 @@
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useServerStatus, useSeverity } from "@/features/servers";
+import { useServerStatus, useSeverity, type ServerStatusOut } from "@/features/servers";
 import { useSettings } from "@/hooks/providers/settings-provider";
 import { cn } from "@/lib/utils";
+
+type StatusResource = Omit<ServerStatusOut, "uptimeS">;
 
 export function ServerStatusBadge({
   id,
@@ -12,7 +14,7 @@ export function ServerStatusBadge({
 }: {
   id: string;
   enabled?: boolean;
-  resource?: "agent" | "container" | "reforger";
+  resource?: keyof StatusResource;
 } & React.ComponentProps<typeof Badge>) {
   const { settings } = useSettings();
   const { data, isPending, isError } = useServerStatus(

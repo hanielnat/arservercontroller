@@ -135,6 +135,24 @@ describe("serversApi", () => {
         expectTypeOf(result).toEqualTypeOf<ServerStatusOut>();
     });
 
+    it("status accepts zero uptime for an exited container", async () => {
+        const body: ServerStatusOut = {
+            container: "exited",
+            agent: "dead",
+            reforger: {
+                pid: null,
+                status: "dead",
+            },
+            uptimeS: 0,
+        };
+
+        const result = await serversApi.status("a", {
+            customFetch: createMockFetch({ body }),
+        });
+
+        expect(result).toEqual(body);
+    });
+
     // -------------------------------------------------------------------------------
     it("start resolves when backend accepts", async () => {
         await expect(
