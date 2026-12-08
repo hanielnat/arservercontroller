@@ -164,26 +164,34 @@ async def reload_config(
 async def server_process_status(
     server_id: UUID4, server_controller: ServerControllerDep
 ) -> ServerStatusOut:
-    container = (
-        ServerStatusEnum.RUNNING
-        if server_controller.is_server_running(server_id)
-        else ServerStatusEnum.DEAD
+    server_result = server_controller.get_server_by_id(server_id)
+    if server_result.is_err():
+        raise server_result.error()
+
+    container_result = server_controller.docker_manager.container_status(
+        server_result.value().serverConfigData.container_id
     )
+    if container_result.is_err():
+        raise container_result.error()
+
+    container = ServerStatusEnum(container_result.value())
 
     uptime = server_controller.get_server_uptime_s(server_id)
 
+    has_exited = container == ServerStatusEnum.EXITED
     agent = (
         ServerStatusEnum.RUNNING
-        if await server_controller.is_agent_running(server_id)
-        else ServerStatusEnum.DEAD
+        if not has_exited and await server_controller.is_agent_running(server_id)
+        else ServerStatusEnum.EXITED
     )
 
     reforger = ReforgerProcessStatusOut(
         pid=await server_controller.get_reforger_pid(server_id),
         status=(
             ServerStatusEnum.RUNNING
-            if await server_controller.is_reforger_process_running(server_id)
-            else ServerStatusEnum.DEAD
+            if not has_exited
+            and await server_controller.is_reforger_process_running(server_id)
+            else ServerStatusEnum.EXITED
         ),
     )
 
