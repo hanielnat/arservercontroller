@@ -28,10 +28,12 @@ async def test_add_server_rejects_port_used_by_another_server(
 
     creation_manager = mocker.Mock()
     creation_manager.start_creation = AsyncMock()
+    docker_manager = mocker.Mock()
+    docker_manager.container_exists.return_value = False
     controller = ServerController(
         db=db_session,
         docker_client=mocker.Mock(),
-        docker_manager=mocker.Mock(),
+        docker_manager=docker_manager,
         creation_manager=creation_manager,
     )
     new_config = ServerConfig(
