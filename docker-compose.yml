@@ -8,7 +8,7 @@ services:
     env_file:
       - .env
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - arservercontroller-data:/arservercontroller/data
@@ -17,6 +17,9 @@ services:
     environment:
       - HOST=0.0.0.0
       - PORT=8000
+      - AGENT_HOST=0.0.0.0
+      - AGENT_PORT=8080
+      - REFORGER_APPID=1874900
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]

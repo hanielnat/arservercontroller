@@ -9,7 +9,7 @@
       "module": "uvicorn",
       "cwd": "${workspaceFolder}/apps/server",
       "envFile": "${workspaceFolder}/.env",
-      "args": ["arservercontroller.main:app", "--host", "0.0.0.0", "--port", "8000"]
+      "args": ["arservercontroller.main:app", "--host", "127.0.0.1", "--port", "8000"]
     },
     {
       "name": "API tests: pytest",
@@ -35,7 +35,7 @@
       "env": {
         "AGENT_DEBUG": "1"
       },
-      "args": ["sidecar:app", "--host", "0.0.0.0", "--port", "8080"]
+      "args": ["sidecar:app", "--host", "127.0.0.1", "--port", "8080"]
     },
     {
       "name": "Agent tests: pytest",

@@ -28,7 +28,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=agent-builder /arservercontroller/.venv /arservercontroller/.venv
 COPY --from=agent-builder /arservercontroller/apps/agent-service/src /arservercontroller/apps/agent-service/src
 
-ENV AGENT_PORT=8080 \
+ENV AGENT_HOST="0.0.0.0" \
+    AGENT_PORT=8080 \
     UV_PYTHON_DOWNLOADS=never \
     REFORGER_DIR=/arservercontroller/apps/agent-service \
     PATH="/arservercontroller/.venv/bin:$PATH"
@@ -38,4 +39,4 @@ WORKDIR /arservercontroller
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:${AGENT_PORT}/health || exit 1
 
-ENTRYPOINT ["sh", "-c", "exec sidecar --port ${AGENT_PORT:-8080}"]
+ENTRYPOINT ["sh", "-c", "exec sidecar --host ${AGENT_HOST:-0.0.0.0} --port ${AGENT_PORT:-8080}"]

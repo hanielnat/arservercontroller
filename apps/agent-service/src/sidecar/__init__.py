@@ -19,7 +19,7 @@ def _run(host: str, port: int, debug: bool):
 def main():
     parser = ArgumentParser(add_help=True)
 
-    _ = parser.add_argument("-H", "--host", type=str, default="0.0.0.0")
+    _ = parser.add_argument("-H", "--host", type=str, default="127.0.0.1")
     _ = parser.add_argument("-p", "--port", type=int, default=8080)
     args = parser.parse_args()
 

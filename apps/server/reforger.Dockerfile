@@ -86,6 +86,7 @@ COPY --from=agent-builder /root/.local/share/uv/python /root/.local/share/uv/pyt
 
 ENV REFORGER_DIR="/reforger" \
     REFORGER="/reforger/ArmaReforgerServer" \
+    AGENT_HOST="0.0.0.0" \
     AGENT_PORT=8080 \
     PATH="/arservercontroller/.venv/bin:$PATH"
 
@@ -94,4 +95,4 @@ WORKDIR /arservercontroller
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -f http://localhost:${AGENT_PORT}/health || exit 1
 
-ENTRYPOINT ["sh", "-c", "exec sidecar --port ${AGENT_PORT:-8080}"]
+ENTRYPOINT ["sh", "-c", "exec sidecar --host ${AGENT_HOST:-0.0.0.0} --port ${AGENT_PORT:-8080}"]
