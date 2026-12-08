@@ -146,9 +146,6 @@ class AgentClient:
                 data_lines.append(line)
 
 
-_connections: dict[str, AgentClient] = {}
-
-
 def connect_to_agent(
     docker_manager: DockerContainerManagerDep,
     container_id: str,
@@ -160,29 +157,7 @@ def connect_to_agent(
         raise AgentError(f"Container IP retrieval failed: {ip_result.error()!s}")
 
     ip_address: str = ip_result.value()
-    agent = _connections.get(ip_address)
-
-    if agent is not None:
-        return agent
-
-    agent = AgentClient(ip_address, container_name, timeout)
-    _connections[ip_address] = agent
-    return agent
-
-
-async def disconnect_from_agent(
-    docker_manager: DockerContainerManagerDep, container_id: str
-) -> None:
-    ip_result = docker_manager.get_container_network_ip(container_id)
-    if ip_result.is_err():
-        raise AgentError(f"Container IP retrieval failed: {ip_result.error()!s}")
-
-    ip_address: str = ip_result.value()
-    agent = _connections.pop(ip_address, None)
-    if agent is None:
-        return
-
-    await agent.close()
+    return AgentClient(ip_address, container_name, timeout)
 
 
 @asynccontextmanager
@@ -192,6 +167,7 @@ async def agent_connection(
     container_name: str | None = None,
     timeout: float = 30.0,
 ) -> AsyncGenerator[AgentClient]:
+    agent: AgentClient | None = None
     try:
         agent = connect_to_agent(docker_manager, container_id, container_name, timeout)
         if not await agent.is_ready():
@@ -200,4 +176,5 @@ async def agent_connection(
         yield agent
 
     finally:
-        await disconnect_from_agent(docker_manager, container_id)
+        if agent is not None:
+            await agent.close()
