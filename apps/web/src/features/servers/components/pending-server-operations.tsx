@@ -23,7 +23,9 @@ const STATUSES = ["pending", "success", "error"] as const;
 
 function getErrorMessage(error: unknown): string | undefined {
   if (error instanceof ServerNotFoundError) {
-    return `Server "${error.serverId}" not found`;
+    return !error.serverId || error.serverId === "unknown"
+      ? error.message
+      : `Server "${error.serverId}" not found`;
   }
 
   if (error instanceof ServerCreationError) {
@@ -31,11 +33,15 @@ function getErrorMessage(error: unknown): string | undefined {
   }
 
   if (error instanceof ContainerNotFoundError) {
-    return `Container "${error.containerId}" not found`;
+    return !error.containerId || error.containerId === "unknown"
+      ? error.message
+      : `Container "${error.containerId}" not found`;
   }
 
   if (error instanceof ContainerNameAlreadyUsedError) {
-    return `The name "${error.name}" is already in use by another container`;
+    return !error.name || error.name === "unknown"
+      ? error.message
+      : `The name "${error.name}" is already in use by another container`;
   }
 
   if (error instanceof ContainerPortAlreadyUsedError) {
