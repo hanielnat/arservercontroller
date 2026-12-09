@@ -234,6 +234,7 @@ class DockerContainerManager:
                 "labels": labels,
                 "detach": True,
                 "environment": config.environment or {},
+                "restart_policy": {"Name": "unless-stopped"},
             }
 
             if run:

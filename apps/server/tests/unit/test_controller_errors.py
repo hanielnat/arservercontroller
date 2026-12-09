@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 from typing import cast
 
@@ -8,6 +9,7 @@ from arservercontroller.db.models.server import Server
 from arservercontroller.schemas.server_config import ServerConfig
 from arservercontroller.services.controller import ServerController
 from arservercontroller.services.docker import DockerContainerManager
+from arservercontroller.utils.servers import make_command_line
 from docker.client import DockerClient
 
 
@@ -79,3 +81,49 @@ async def test_start_bubbles_unexpected_infrastructure_errors() -> None:
 
     with pytest.raises(RuntimeError, match="docker host unavailable"):
         await controller.start(make_model("container-id"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("saved_desired_running", [True, False, None])
+async def test_reload_config_updates_saved_launch_options_when_stopped(
+    tmp_path, mocker, saved_desired_running
+) -> None:
+    model = make_model("container-id")
+    model.serverConfigData = model.serverConfigData.model_copy(
+        update={"command_line": ["-new-option", "value"]}
+    )
+    profile = tmp_path / model.name
+    profile.mkdir()
+    (profile / "config.json").write_text("{}", encoding="utf-8")
+    state_path = profile / "agent-state.json"
+    if saved_desired_running is not None:
+        state_path.write_text(
+            json.dumps(
+                {
+                    "launch_options": ["-old-option"],
+                    "desired_running": saved_desired_running,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    controller = make_controller(FakeContainers(value=object()))
+    mocker.patch.object(controller, "is_server_running", return_value=False)
+    mocker.patch(
+        "arservercontroller.services.controller.get_directories",
+        return_value=SimpleNamespace(DS_PROFILES_DIR=tmp_path),
+    )
+
+    result = await controller.reload_config(model, {"updated": True})
+
+    assert result.is_ok()
+    saved_state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert saved_state["launch_options"] == make_command_line(
+        model.name,
+        model.serverConfigData.bind_port,
+        model.serverConfigData.a2s_port,
+        model.serverConfigData.command_line,
+    )
+    assert saved_state["desired_running"] is (
+        saved_desired_running if saved_desired_running is not None else False
+    )

@@ -1,8 +1,10 @@
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import Mock
 
 import docker.errors
 import pytest
+from arservercontroller.schemas.server_config import ServerConfig
 from arservercontroller.services.docker import DockerContainerManager
 from docker.client import DockerClient
 
@@ -53,3 +55,28 @@ async def test_start_container_bubbles_api_errors() -> None:
 
     with pytest.raises(docker.errors.APIError, match="docker unavailable"):
         await manager.start_container("container-id")
+
+
+@pytest.mark.asyncio
+async def test_create_server_container_uses_unless_stopped_restart_policy(
+    tmp_path, mocker
+) -> None:
+    client = Mock()
+    client.networks.get.return_value = SimpleNamespace(name="agent-network")
+    container = Mock(id="container-id")
+    client.containers.run.return_value = container
+    manager = DockerContainerManager(client)
+    config = ServerConfig(name="test-server", reforger_config={})
+    mocker.patch(
+        "arservercontroller.services.docker.get_directories",
+        return_value=SimpleNamespace(DS_PROFILES_DIR=tmp_path),
+    )
+
+    async def on_progress(_data: dict[str, str]) -> None:
+        return None
+
+    await manager.create_server_container("image", config, on_progress)
+
+    assert client.containers.run.call_args.kwargs["restart_policy"] == {
+        "Name": "unless-stopped"
+    }

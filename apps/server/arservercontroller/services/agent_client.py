@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from http import HTTPStatus
@@ -11,6 +12,9 @@ from arservercontroller.services.docker import DockerContainerManagerDep
 from arservercontroller.services.logger import get_logger
 
 logger = get_logger(__name__)
+
+SERVER_OPERATION_TIMEOUT = 1860.0
+AGENT_READY_RETRY_INTERVAL = 0.5
 
 
 class AgentClient:
@@ -60,7 +64,9 @@ class AgentClient:
         logger.debug(
             f"Calling agent /start at {self.base_url} with options: {launch_options}"
         )
-        response = await self.client.post(url, json=launch_options)
+        response = await self.client.post(
+            url, json=launch_options, timeout=SERVER_OPERATION_TIMEOUT
+        )
         self._raise_for_status(response)
         return response.json()
 
@@ -68,7 +74,7 @@ class AgentClient:
         """Calls /stop endpoint to cleanly stop the game process."""
         url = "/stop"
         logger.debug(f"Calling agent /stop at {self.base_url}")
-        response = await self.client.post(url)
+        response = await self.client.post(url, timeout=SERVER_OPERATION_TIMEOUT)
         self._raise_for_status(response)
         return response.json()
 
@@ -90,7 +96,9 @@ class AgentClient:
             f"Calling agent /reload at {self.base_url} with payload: {json.dumps(payload)}"
         )
 
-        response = await self.client.post(url, json=payload)
+        response = await self.client.post(
+            url, json=payload, timeout=SERVER_OPERATION_TIMEOUT
+        )
         self._raise_for_status(response)
         return response.json()
 
@@ -170,8 +178,19 @@ async def agent_connection(
     agent: AgentClient | None = None
     try:
         agent = connect_to_agent(docker_manager, container_id, container_name, timeout)
-        if not await agent.is_ready():
-            raise AgentError("Container agent is not ready")
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            try:
+                if not await agent.is_ready():
+                    raise AgentError("Container agent is not ready")
+                break
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                remaining = deadline - asyncio.get_running_loop().time()
+                if remaining <= 0:
+                    raise AgentError(
+                        f"Container agent did not become reachable within {timeout:g} seconds"
+                    ) from e
+                await asyncio.sleep(min(AGENT_READY_RETRY_INTERVAL, remaining))
 
         yield agent
 

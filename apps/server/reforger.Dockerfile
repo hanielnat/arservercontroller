@@ -78,6 +78,7 @@ RUN dpkg --add-architecture i386 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=reforger /reforger /reforger
+COPY --from=reforger /steamcmd /steamcmd
 
 COPY --from=agent-builder /arservercontroller/.venv /arservercontroller/.venv
 COPY --from=agent-builder /arservercontroller/apps/agent-service/src /arservercontroller/apps/agent-service/src
@@ -86,6 +87,8 @@ COPY --from=agent-builder /root/.local/share/uv/python /root/.local/share/uv/pyt
 
 ENV REFORGER_DIR="/reforger" \
     REFORGER="/reforger/ArmaReforgerServer" \
+    STEAMCMD="/steamcmd/steamcmd.sh" \
+    REFORGER_APPID="1874900" \
     AGENT_HOST="0.0.0.0" \
     AGENT_PORT=8080 \
     PATH="/arservercontroller/.venv/bin:$PATH"

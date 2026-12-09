@@ -1,7 +1,9 @@
+import json
+import os
 from asyncio import Queue
 from pathlib import Path
 from typing import Annotated, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import Depends
 
@@ -380,8 +382,6 @@ class ServerController:
         if not self.container_exists(container_id):
             return Err(ContainerNotFoundError(container_id))
 
-        import json
-
         # write the config file if the server is not running
         if not self.is_server_running(server):
             profile = get_directories().DS_PROFILES_DIR / model.serverConfigData.name
@@ -402,6 +402,11 @@ class ServerController:
                         f"Incomplete config write (serverId='{model.id}', config='{config_host!s}')"
                     )
                 )
+
+            try:
+                self._write_agent_launch_state(model, profile)
+            except AppError as e:
+                return Err(e)
 
             logger.info(f"Server config written to '{config_host!s}'")
             return Ok(True)
@@ -424,6 +429,55 @@ class ServerController:
                 f"Server config reloaded (server_id='{model.id}', result='{json.dumps(result)}')"
             )
             return Ok(True)
+
+    def _write_agent_launch_state(self, model: Server, profile: Path) -> None:
+        state_path = profile / "agent-state.json"
+        temporary_path: Path | None = None
+
+        try:
+            if state_path.exists():
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                if not isinstance(state, dict) or not isinstance(
+                    state.get("desired_running"), bool
+                ):
+                    raise ValueError("agent state has no valid desired_running value")
+                desired_running = state["desired_running"]
+            else:
+                desired_running = False
+
+            server_config = model.serverConfigData
+            launch_options = make_command_line(
+                server_config.name,
+                server_config.bind_port,
+                server_config.a2s_port,
+                server_config.command_line,
+            )
+            temporary_path = state_path.with_suffix(f".{uuid4().hex}.tmp")
+            with temporary_path.open("w", encoding="utf-8") as state_file:
+                json.dump(
+                    {
+                        "launch_options": launch_options,
+                        "desired_running": desired_running,
+                    },
+                    state_file,
+                )
+                state_file.flush()
+                os.fsync(state_file.fileno())
+            os.chmod(temporary_path, 0o600)
+            os.replace(temporary_path, state_path)
+        except (OSError, json.JSONDecodeError, ValueError) as e:
+            raise AppError(
+                f"Could not update agent launch state at '{state_path}': {e}"
+            ) from e
+        finally:
+            if temporary_path is not None:
+                try:
+                    temporary_path.unlink(missing_ok=True)
+                except OSError as e:
+                    logger.warning(
+                        f"Could not remove temporary agent state file "
+                        f"'{temporary_path}': {e}"
+                    )
 
     async def stream_reforger_logs(
         self, server: ServerRef, queue: Queue[str | None], limit: int, follow: bool

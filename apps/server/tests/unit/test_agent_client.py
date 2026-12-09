@@ -1,7 +1,11 @@
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
-from arservercontroller.services.agent_client import AgentClient, agent_connection
+from arservercontroller.services.agent_client import (
+    AgentClient,
+    agent_connection,
+)
 from arservercontroller.utils.errors import Ok
 
 
@@ -64,3 +68,48 @@ async def test_concurrent_agent_connections_use_independent_clients(mocker):
 
     await second_context.__aexit__(None, None, None)
     second_agent.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_agent_connection_retries_until_agent_is_ready(mocker):
+    agent = AsyncMock(spec=AgentClient)
+    agent.is_ready.side_effect = [httpx.ConnectError("connection refused"), True]
+    mocker.patch(
+        "arservercontroller.services.agent_client.AgentClient", return_value=agent
+    )
+    sleep = mocker.patch(
+        "arservercontroller.services.agent_client.asyncio.sleep",
+        new_callable=AsyncMock,
+    )
+    docker_manager = mocker.Mock()
+    docker_manager.get_container_network_ip.return_value = Ok("172.18.0.2")
+
+    async with agent_connection(docker_manager, "container-id", timeout=1):
+        pass
+
+    assert agent.is_ready.await_count == 2
+    sleep.assert_awaited_once_with(0.5)
+    agent.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_start_server_waits_for_steamcmd_update(mocker):
+    config = mocker.Mock(
+        AGENT_URL_TEMPLATE="http://127.0.0.1",
+        AGENT_HOST_TEMPLATE="",
+    )
+    mocker.patch(
+        "arservercontroller.services.agent_client.get_config", return_value=config
+    )
+    agent = AgentClient("172.18.0.2")
+    response = mocker.Mock()
+    response.json.return_value = {"status": "started", "pid": 123}
+    post = mocker.patch.object(
+        agent.client, "post", new=AsyncMock(return_value=response)
+    )
+    launch_options = ["-config", "/home/test-server/config.json"]
+
+    await agent.start_server(launch_options)
+
+    assert post.await_args.kwargs["timeout"] >= 1800.0
+    await agent.close()
