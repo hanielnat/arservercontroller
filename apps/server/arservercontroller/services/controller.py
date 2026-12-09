@@ -301,6 +301,8 @@ class ServerController:
         update_data = new_server.model_dump(
             exclude_unset=True, exclude={"container_id"}
         )
+        if "reforger_config" in new_server.model_fields_set:
+            update_data["reforger_config"] = new_server.reforger_config
         updated = current.model_copy(update=update_data)
         current_name = model.serverConfigData.name
         updated_name = str(update_data.get("name", current_name))
@@ -351,9 +353,6 @@ class ServerController:
         model.serverConfigData = updated
 
         soft_reload_fields = {"command_line", "reforger_config"}
-        if "reforger_config" in new_server.model_fields_set:
-            update_data["reforger_config"] = new_server.reforger_config
-
         if soft_reload_fields & update_data.keys():
             reload_result = await self.reload_config(
                 model,

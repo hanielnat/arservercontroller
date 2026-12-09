@@ -6,9 +6,10 @@ import docker.errors
 import pytest
 from arservercontroller.core.errors import ContainerIdUndefinedError
 from arservercontroller.db.models.server import Server
-from arservercontroller.schemas.server_config import ServerConfig
+from arservercontroller.schemas.server_config import ServerConfig, ServerConfigUpdate
 from arservercontroller.services.controller import ServerController
 from arservercontroller.services.docker import DockerContainerManager
+from arservercontroller.utils.errors import Ok
 from arservercontroller.utils.servers import make_command_line
 from docker.client import DockerClient
 
@@ -81,6 +82,28 @@ async def test_start_bubbles_unexpected_infrastructure_errors() -> None:
 
     with pytest.raises(RuntimeError, match="docker host unavailable"):
         await controller.start(make_model("container-id"))
+
+
+@pytest.mark.asyncio
+async def test_update_server_persists_reforger_config(mocker) -> None:
+    controller = make_controller(FakeContainers(value=object()))
+    controller._db = mocker.Mock()
+    model = make_model("container-id")
+    new_config = {"game": {"name": "updated"}}
+    mocker.patch.object(controller, "container_exists", return_value=True)
+    mocker.patch.object(controller, "is_server_running", return_value=False)
+    reload_config = mocker.patch.object(
+        controller, "reload_config", return_value=Ok(True)
+    )
+
+    result = await controller.update_server(
+        model, ServerConfigUpdate(reforger_config=new_config)
+    )
+
+    assert result.is_ok()
+    assert model.data["reforger_config"] == new_config
+    reload_config.assert_awaited_once_with(model, new_config)
+    controller._db.commit.assert_called_once()
 
 
 @pytest.mark.asyncio
