@@ -208,7 +208,7 @@ class ServerCreationManager:
             from arservercontroller.services.agent_client import agent_connection
 
             async with agent_connection(
-                self.docker, container_id, config.name
+                self.docker, container_id, config.name, float(60 * 3)
             ) as agent:
                 try:
                     await progress(

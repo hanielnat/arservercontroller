@@ -23,8 +23,8 @@ class AgentClient:
     def __init__(
         self,
         container_ip: str,
+        timeout: float,
         container_name: str | None = None,
-        timeout: float = 30.0,
     ):
         config = get_config()
         container_name = container_name or container_ip
@@ -157,15 +157,15 @@ class AgentClient:
 def connect_to_agent(
     docker_manager: DockerContainerManagerDep,
     container_id: str,
+    timeout: float,
     container_name: str | None = None,
-    timeout: float = 30.0,
 ) -> AgentClient:
     ip_result = docker_manager.get_container_network_ip(container_id)
     if ip_result.is_err():
         raise AgentError(f"Container IP retrieval failed: {ip_result.error()!s}")
 
     ip_address: str = ip_result.value()
-    return AgentClient(ip_address, container_name, timeout)
+    return AgentClient(ip_address, timeout, container_name)
 
 
 @asynccontextmanager
@@ -173,11 +173,10 @@ async def agent_connection(
     docker_manager: DockerContainerManagerDep,
     container_id: str,
     container_name: str | None = None,
-    timeout: float = 30.0,
+    timeout: float = 60.0,
 ) -> AsyncGenerator[AgentClient]:
-    agent: AgentClient | None = None
     try:
-        agent = connect_to_agent(docker_manager, container_id, container_name, timeout)
+        agent = connect_to_agent(docker_manager, container_id, timeout, container_name)
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
             try:
