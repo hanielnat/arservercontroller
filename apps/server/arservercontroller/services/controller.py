@@ -588,8 +588,9 @@ class ServerController:
         ) as agent:
             try:
                 await agent.stop_server()
-            except AgentHTTPError:
-                pass  # proceed to stop the container if it has no reforger process running
+            except AgentHTTPError as e:
+                if e.response.status_code != 400:
+                    raise
 
         stopped = await self.docker_manager.stop_container(container_id)
         if stopped.is_err():
@@ -617,29 +618,31 @@ class ServerController:
         if not container_id:
             return Err(ContainerIdUndefinedError())
 
+        container_restart_attempted = False
         try:
             logger.info(f"Restarting container of Server '{model.id}'")
 
             async with agent_connection(
                 self.docker_manager, container_id, model.name
             ) as agent:
-                # stop via agent before restart
                 await agent.stop_server()
 
-                # actual container restart
-                restarted = await self.docker_manager.restart_container(container_id)
-                if restarted.is_err():
-                    raise restarted.error()
+            container_restart_attempted = True
+            restarted = await self.docker_manager.restart_container(container_id)
+            if restarted.is_err():
+                raise restarted.error()
 
-                container_status = self.docker_manager.container_status(container_id)
-                if container_status.is_err():
-                    raise container_status.error()
+            container_status = self.docker_manager.container_status(container_id)
+            if container_status.is_err():
+                raise container_status.error()
 
-                model.serverConfigData = model.serverConfigData.model_copy(
-                    update={"status": container_status.value()}
-                )
+            model.serverConfigData = model.serverConfigData.model_copy(
+                update={"status": container_status.value()}
+            )
 
-                # start via agent
+            async with agent_connection(
+                self.docker_manager, container_id, model.name
+            ) as agent:
                 await agent.start_server(
                     make_command_line(
                         model.serverConfigData.name,
@@ -663,7 +666,8 @@ class ServerController:
             return Ok(True)
 
         except Exception:
-            await self.docker_manager.stop_container(container_id)
+            if container_restart_attempted:
+                await self.docker_manager.stop_container(container_id)
             raise
 
 

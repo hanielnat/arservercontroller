@@ -175,6 +175,7 @@ async def agent_connection(
     container_name: str | None = None,
     timeout: float = 60.0,
 ) -> AsyncGenerator[AgentClient]:
+    agent: AgentClient | None = None
     try:
         agent = connect_to_agent(docker_manager, container_id, timeout, container_name)
         deadline = asyncio.get_running_loop().time() + timeout

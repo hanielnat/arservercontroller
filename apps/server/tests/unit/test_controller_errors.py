@@ -1,6 +1,8 @@
 import json
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import AsyncMock
 
 import docker.errors
 import pytest
@@ -82,6 +84,76 @@ async def test_start_bubbles_unexpected_infrastructure_errors() -> None:
 
     with pytest.raises(RuntimeError, match="docker host unavailable"):
         await controller.start(make_model("container-id"))
+
+
+@pytest.mark.asyncio
+async def test_restart_reconnects_to_agent_after_container_restart(mocker) -> None:
+    class RestartingDocker:
+        async def restart_container(self, _container_id: str):
+            return Ok(True)
+
+        def container_status(self, _container_id: str):
+            return Ok("running")
+
+        async def stop_container(self, _container_id: str):
+            return Ok(True)
+
+    @asynccontextmanager
+    async def connected_agent(agent):
+        yield agent
+
+    controller = make_controller(FakeContainers(value=object()))
+    controller.docker_manager = cast(DockerContainerManager, RestartingDocker())
+    controller._db = mocker.Mock()
+    model = make_model("container-id")
+    mocker.patch.object(controller, "_get_model", return_value=Ok(model))
+
+    first_agent = mocker.Mock()
+    first_agent.stop_server = AsyncMock(return_value={"status": "stopped"})
+    second_agent = mocker.Mock()
+    second_agent.start_server = AsyncMock(return_value={"status": "started"})
+    connect = mocker.patch(
+        "arservercontroller.services.controller.agent_connection",
+        side_effect=[
+            connected_agent(first_agent),
+            connected_agent(second_agent),
+        ],
+    )
+
+    result = await controller.restart(model)
+
+    assert result.is_ok()
+    assert connect.call_count == 2
+    first_agent.stop_server.assert_awaited_once()
+    first_agent.start_server.assert_not_called()
+    second_agent.start_server.assert_awaited_once()
+    second_agent.stop_server.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_restart_does_not_stop_container_if_agent_stop_fails(mocker) -> None:
+    @asynccontextmanager
+    async def connected_agent(agent):
+        yield agent
+
+    docker_manager = mocker.Mock()
+    controller = make_controller(FakeContainers(value=object()))
+    controller.docker_manager = docker_manager
+    model = make_model("container-id")
+    mocker.patch.object(controller, "_get_model", return_value=Ok(model))
+
+    agent = mocker.Mock()
+    agent.stop_server = AsyncMock(side_effect=RuntimeError("graceful stop failed"))
+    mocker.patch(
+        "arservercontroller.services.controller.agent_connection",
+        return_value=connected_agent(agent),
+    )
+
+    with pytest.raises(RuntimeError, match="graceful stop failed"):
+        await controller.restart(model)
+
+    docker_manager.restart_container.assert_not_called()
+    docker_manager.stop_container.assert_not_called()
 
 
 @pytest.mark.asyncio

@@ -2,11 +2,12 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from arservercontroller.core.errors import AgentError
 from arservercontroller.services.agent_client import (
     AgentClient,
     agent_connection,
 )
-from arservercontroller.utils.errors import Ok
+from arservercontroller.utils.errors import Err, Ok
 
 
 def test_agent_client_uses_configured_container_name_template(mocker):
@@ -18,7 +19,7 @@ def test_agent_client_uses_configured_container_name_template(mocker):
         "arservercontroller.services.agent_client.get_config", return_value=config
     )
 
-    agent = AgentClient("172.18.0.2", "test-server")
+    agent = AgentClient("172.18.0.2", 60, "test-server")
 
     assert agent.base_url == "http://127.0.0.1"
     assert agent.client.headers["Host"] == "test-server.kiri.localhost"
@@ -33,7 +34,7 @@ def test_agent_client_defaults_to_container_ip(mocker):
         "arservercontroller.services.agent_client.get_config", return_value=config
     )
 
-    agent = AgentClient("172.18.0.2", "test-server")
+    agent = AgentClient("172.18.0.2", 60, "test-server")
 
     assert agent.base_url == "http://172.18.0.2:8080"
     assert "Host" not in agent.client.headers
@@ -93,6 +94,18 @@ async def test_agent_connection_retries_until_agent_is_ready(mocker):
 
 
 @pytest.mark.asyncio
+async def test_agent_connection_preserves_ip_lookup_error(mocker):
+    docker_manager = mocker.Mock()
+    docker_manager.get_container_network_ip.return_value = Err(
+        AgentError("Docker network unavailable")
+    )
+
+    with pytest.raises(AgentError, match="Container IP retrieval failed"):
+        async with agent_connection(docker_manager, "container-id"):
+            pass
+
+
+@pytest.mark.asyncio
 async def test_start_server_waits_for_steamcmd_update(mocker):
     config = mocker.Mock(
         AGENT_URL_TEMPLATE="http://127.0.0.1",
@@ -101,7 +114,7 @@ async def test_start_server_waits_for_steamcmd_update(mocker):
     mocker.patch(
         "arservercontroller.services.agent_client.get_config", return_value=config
     )
-    agent = AgentClient("172.18.0.2")
+    agent = AgentClient("172.18.0.2", 60)
     response = mocker.Mock()
     response.json.return_value = {"status": "started", "pid": 123}
     post = mocker.patch.object(

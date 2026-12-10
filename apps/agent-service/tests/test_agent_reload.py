@@ -1,6 +1,7 @@
 import asyncio
 import json
-from unittest.mock import Mock
+import subprocess
+from unittest.mock import Mock, call
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -62,6 +63,7 @@ def test_start_persists_launch_options_and_is_idempotent(tmp_path, mocker):
         "launch_options": options,
         "desired_running": True,
     }
+    assert (profile / "agent-state.json").stat().st_mode & 0o777 == 0o644
     open_process.assert_called_once_with(options)
 
 
@@ -74,6 +76,7 @@ def test_resume_server_starts_saved_launch_options(tmp_path, mocker):
         json.dumps({"launch_options": options, "desired_running": True}),
         encoding="utf-8",
     )
+    state_path.chmod(0o600)
     service = AgentService()
     service.profile_root = tmp_path
     process = Mock(pid=456)
@@ -88,6 +91,7 @@ def test_resume_server_starts_saved_launch_options(tmp_path, mocker):
 
     open_process.assert_called_once_with(options)
     assert service.server_pid == 456
+    assert state_path.stat().st_mode & 0o777 == 0o644
 
 
 def test_resume_server_respects_persisted_stopped_state(tmp_path, mocker):
@@ -165,6 +169,25 @@ def test_explicit_stop_clears_desired_running_but_shutdown_preserves_it(
 
     stopped_state = json.loads(state_path.read_text(encoding="utf-8"))
     assert stopped_state["desired_running"] is False
+
+
+def test_stop_server_escalates_when_graceful_exit_times_out():
+    service = AgentService()
+    process = Mock(pid=123)
+    process.poll.return_value = None
+    process.wait.side_effect = [
+        subprocess.TimeoutExpired(cmd="server", timeout=10.0),
+        0,
+    ]
+    service.server_proc = process
+    service.server_pid = process.pid
+
+    result = service.stop_server()
+
+    assert result == {"pid": 123, "status": "stopped"}
+    process.terminate.assert_called_once_with()
+    process.wait.assert_has_calls([call(timeout=10.0), call()])
+    process.kill.assert_called_once_with()
 
 
 def test_unexpected_process_exit_requests_container_restart(mocker):

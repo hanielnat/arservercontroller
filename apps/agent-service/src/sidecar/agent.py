@@ -277,7 +277,7 @@ class AgentService:
                 )
                 state_file.flush()
                 os.fsync(state_file.fileno())
-            os.chmod(temporary_path, 0o600)
+            os.chmod(temporary_path, 0o644)
             os.replace(temporary_path, state_path)
         except OSError as e:
             raise HTTPException(
@@ -316,6 +316,13 @@ class AgentService:
             raise RuntimeError(
                 f"agent state path does not match launch options in '{state_path}'"
             )
+
+        try:
+            os.chmod(state_path, 0o644)
+        except OSError as e:
+            raise RuntimeError(
+                f"could not update agent state permissions at '{state_path}': {e}"
+            ) from e
 
         with self._server_mutex:
             self._state_path = state_path
