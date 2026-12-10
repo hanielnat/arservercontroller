@@ -217,15 +217,34 @@ class DockerContainerManager:
 
         labels: dict[str, str] = {"com.arservercontroller": "true"}
 
-        await on_progress(
-            {
-                "phase": "docker",
-                "step": "create",
-                "message": f"Creating container '{config.name}'",
-            }
-        )
-
         try:
+            try:
+                await anyio_to_thread.run_sync(self.client.images.get, image_name)
+            except docker.errors.ImageNotFound:
+                await on_progress(
+                    {
+                        "phase": "docker",
+                        "step": "pull",
+                        "message": f"Image '{image_name}' is not present locally; pulling it",
+                    }
+                )
+                await anyio_to_thread.run_sync(self.client.images.pull, image_name)
+                await on_progress(
+                    {
+                        "phase": "docker",
+                        "step": "pull",
+                        "message": f"Image '{image_name}' pulled successfully",
+                    }
+                )
+
+            await on_progress(
+                {
+                    "phase": "docker",
+                    "step": "create",
+                    "message": f"Creating container '{config.name}'",
+                }
+            )
+
             agent_net = self.get_or_create_agent_network()
             if not agent_net:
                 raise AppError("Can't create container with no agent network")
@@ -271,7 +290,7 @@ class DockerContainerManager:
                 {
                     "phase": "docker",
                     "step": "error",
-                    "message": f"Container creation failed: {err!s}",
+                    "message": f"Docker operation failed: {err!s}",
                     "error": "true",
                 }
             )

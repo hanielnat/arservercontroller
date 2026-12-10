@@ -77,6 +77,34 @@ async def test_create_server_container_uses_unless_stopped_restart_policy(
 
     await manager.create_server_container("image", config, on_progress)
 
+    client.images.pull.assert_not_called()
     assert client.containers.run.call_args.kwargs["restart_policy"] == {
         "Name": "unless-stopped"
     }
+
+
+@pytest.mark.asyncio
+async def test_create_server_container_pulls_missing_image(tmp_path, mocker) -> None:
+    client = Mock()
+    client.images.get.side_effect = docker.errors.ImageNotFound("image not found")
+    client.networks.get.return_value = SimpleNamespace(name="agent-network")
+    client.containers.run.return_value = Mock(id="container-id")
+    manager = DockerContainerManager(client)
+    config = ServerConfig(name="test-server", reforger_config={})
+    progress: list[dict[str, str]] = []
+    mocker.patch(
+        "arservercontroller.services.docker.get_directories",
+        return_value=SimpleNamespace(DS_PROFILES_DIR=tmp_path),
+    )
+
+    async def on_progress(data: dict[str, str]) -> None:
+        progress.append(data)
+
+    await manager.create_server_container("image", config, on_progress)
+
+    client.images.pull.assert_called_once_with("image")
+    assert any(
+        entry["step"] == "pull" and "pulling it" in entry["message"]
+        for entry in progress
+    )
+    assert client.containers.run.called
