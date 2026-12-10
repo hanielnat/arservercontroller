@@ -204,6 +204,11 @@ class DockerContainerManager:
             f"{config.rcon_port}/udp": config.rcon_port,
         }
 
+        if config.extra_ports:
+            port_bindings.update(
+                {f"{port}/{port_type}": port for port_type, port in config.extra_ports}
+            )
+
         profile_host = Path(get_directories().DS_PROFILES_DIR) / config.name
 
         volumes = {
