@@ -2,7 +2,7 @@
 
 This document provides clear instructions for AI coding agents (Cursor, Copilot, Claude, etc.) working on **ARServerController** — a lightweight, self-hosted dashboard for managing a small number of Arma Reforger dedicated servers in Docker containers.
 
-You are an expert Python and Typescript with Vue3 developer.
+You are an expert Python and TypeScript with React developer.
 
 ## Project Overview
 
@@ -11,100 +11,110 @@ It targets **small private groups** (typically 3–20 servers) and is explicitly
 
 **Core priorities:**
 - Working code and developer productivity over perfect architecture
-- Developed and maintained by a single developer
 - Keep everything simple, readable, and fast to iterate on
 - Focus on real usability for private Arma Reforger communities
 
 Backend tech stack:
-- See `apps/server/pyproject.toml`. Uses uv (v0.10.12)
-- See `apps/server/agent-service/go.mod` for Go related tooling
+- Python and FastAPI in `apps/server/pyproject.toml`
+- Python package and dependency management with uv
+- Docker SDK for container management
+- SQLite and SQLAlchemy with Alembic migrations
+- Python sidecar agent in `apps/agent-service`
 
 Frontend tech stack:
-- See `apps/web/package.json`. Uses Bun (1.3.0)
+- React, TypeScript, TanStack Router, TanStack Query, Tailwind, and Vite
+- Package and dependency management with Bun
 
 Current main features:
-- Docker-based server management (`ServerControllerV2`)
-- Docker container layer management (`DockerContainerManager`)
-- Creation of servers in background jobs (`ServerCreationManager`)
-- Basic event bus (`ServerEventBus`)
-- Container agent sidecar-like program to manage dedicated servers (`apps/server/agent-service`)
-- Server config synchronization between JSON files and DB (`ServerConfigManagerV2`)
-- Basic auth + role system (admin / moderator / user)
+- Docker-based server management (`ServerController`)
+- Docker container management (`DockerContainerManager`)
+- Background server creation (`ServerCreationManager`)
+- Event bus for server creation and container activity (`ServerEventBus`)
+- Container agent sidecar for Reforger process and log management
+- Server configuration stored in SQLite and synchronized to server profile files
+- Reforger and Docker container log streams
 
 Current flow for creating a server:
-1. `POST /api/v1/servers` → creates DB row + calls `ServerControllerV2.add_serverV2`
-2. `ServerCreationManager` queues server creation task to a worker thread, and calls `DockerContainerManager` for actual container creation then sends creation logs to websocker under `GET /api/v1/servers/ws/{server_id}/creation`
+1. `POST /api/v1/servers` creates the database row and server configuration.
+2. `ServerCreationManager` queues creation and calls `DockerContainerManager` to create the container.
+3. Creation progress is streamed over `GET /api/v1/servers/ws/{server_id}/creation`.
 
 ## Setup and Development Environment
 
 **Recommended workflow:**
-1. Run `apps/server/tasks.py install` to install backend dependencies and setup the virtual environment, if the command fails make the script executable by calling `chmod +x apps/server/tasks.py`
-2. Run `bun i --cwd apps/web/` to install frontend dependencies.
+1. Run `uv sync --all-packages --all-groups` to install backend dependencies.
+2. Run `bun install` to install frontend dependencies.
 
 **Devcontainer**:
-1. Open the repository in VS Code with the Dev Container extension
-2. The container will automatically run `.devcontainer/install-dependencies.sh`
+1. Open the repository in VS Code with the Dev Container extension.
+2. The container automatically runs `.devcontainer/install-dependencies.sh`.
 
 **Common commands** (run from project root):
-- Source python venv: `source apps/server/.venv/bin/activate`
-- Backend dev server: `./tasks.py run-dev`
-- Frontend dev server: `cd frontend && bun dev`
+- Backend dev server: `cd apps/server && uv run uvicorn arservercontroller.main:app --reload`
+- Frontend dev server: `bun run --cwd apps/web dev`
 - Run backend tests: `uv run pytest`
-- Backend lint & format: `./tasks.py lint` and `./tasks.py format`
-- List all tasks: `./tasks.py --help-tasks`
+- Run backend lint: `uv run ruff check`
+- Run backend types: `uv run ty check`
+- Run frontend tests: `bun run --cwd apps/web test --run`
+- Run frontend lint: `bun run --cwd apps/web lint`
+- Build frontend: `bun run --cwd apps/web build`
+- Run migrations: `cd apps/server && uv run alembic upgrade head`
 
 ## Build, Test and Validation Commands
 
 **Backend:**
-- Run specific test: `uv run pytest tests/unit/test_utils_errors.py::test_pattern_matching_ok`
-- Database migrations: `./tasks.py migrate`
-- Running specific alembic commands: `source apps/server/.venv/bin/activate && cd apps/server/ && uv run alembic <YOUR_COMMAND>`
+- Run a specific test: `uv run pytest apps/server/tests/unit/test_utils_errors.py::test_pattern_matching_ok`
+- Run database migrations: `cd apps/server && uv run alembic upgrade head`
+- Run Alembic commands: `cd apps/server && uv run alembic <YOUR_COMMAND>`
 
 **Frontend:**
-- Dev: `cd frontend && bun dev`
-- Lint: `cd frontend && bun run lint` and `cd frontend && bun run lint:check`
-- Build: `cd frontend && bun run build`
+- Dev: `bun run --cwd apps/web dev`
+- Tests: `bun run --cwd apps/web test --run`
+- Lint: `bun run --cwd apps/web lint`
+- Format check: `bun run --cwd apps/web fmt:check`
+- Build: `bun run --cwd apps/web build`
 
 ## Project Structure
 
 ```
 apps/server/
-├── agent-service/               # Container agent sidecar
-│   ├── cmd/                     # Agent entrypoint
-│   └── internal/                # Internal agent logic
 ├── arservercontroller/          # Main package
 │   ├── api/v1/                  # FastAPI routers
-│   ├── services/                # Business logic (controller, config manager, user)
-│   ├── db/                      # SQLAlchemy models + session
+│   ├── services/                # Business logic (controller, Docker, creation, users)
+│   ├── db/                      # SQLAlchemy models and session
 │   ├── schemas/                 # Pydantic models
 │   └── utils/                   # Shared utilities (Result, directories, errors)
-├── data/                        # Runtime app data (SQLite DB, server configs, logs)
 ├── tests/
 │   ├── unit/
 │   └── integration/
 ├── alembic/                     # Database migrations
-└── tasks.py                     # Project task runner (like Makefile)
+└── tasks.py                     # Project task runner
+
+apps/agent-service/
+├── src/sidecar/                 # Sidecar API and process management
+└── tests/                       # Sidecar tests
 
 apps/web/
 ├── src/
+│   ├── api/
 │   ├── components/
-│   ├── composables/             # Vue composables
-│   ├── stores/                  # Pinia stores
-│   ├── views/
-│   ├── router.ts
-│   └── App.vue
-├── tailwind.config.ts
-└── vite.config.ts
+│   ├── features/
+│   ├── hooks/
+│   ├── routes/
+│   ├── types/
+│   └── lib/
+└── tests/
 
-docs/                            # Documents related to the project
+docs/
+├── DEPLOYING.md                 # Deployment and operations guide
 └── TODO.md                      # Project TODO list
 ```
 
 **Important files:**
 - `apps/server/arservercontroller/services/docker.py` → `DockerContainerManager` (main Docker logic)
-- `apps/server/arservercontroller/services/controller.py` → `ServerControllerV2` (main server logic)
-- `apps/server/arservercontroller/services/server_config.py` → `ServerConfigManagerV2`
-- `apps/server/agent-service/cmd/agent/main.go` → Agent sidecar entrypoint
+- `apps/server/arservercontroller/services/controller.py` → `ServerController` (main server logic)
+- `apps/server/arservercontroller/services/creation_manager.py` → Server creation jobs
+- `apps/agent-service/src/sidecar/agent.py` → Agent sidecar process and log management
 - `apps/server/arservercontroller/main.py` → FastAPI app entrypoint
 - `apps/server/arservercontroller/constants.py` → Directory manager & enums
 - `apps/server/arservercontroller/core/config.py` → App configuration (prod, dev, test, etc.)
@@ -116,9 +126,10 @@ docs/                            # Documents related to the project
 - Double quotes preferred
 - Strong typing preferred; use `Any` or `object` only when necessary
 
-**TypeScript / Vue (`<script setup lang="ts">`)**
+**TypeScript / React**
 - 4-space indent
 - Double quotes
+- Prefer existing TanStack and shadcn-style patterns
 - Single-line conditionals must have braces:
 
 ```ts
@@ -130,27 +141,18 @@ else {
 }
 ```
 
-**Vue Templates**
-- 2-space indent
-- One tag per line (preferred)
-
-## Testing Strategy
-
-- **Unit tests**: Focus on pure logic (Result type, validators, utils)
-- **Integration tests**: Docker + database + config manager (`tests/integration/`)
-- Always prefer integration tests for `ServerControllerV2` and `DockerContainerManager`
-- Mock only when absolutely necessary (Docker client in some cases)
-- Tests must be fast and reliable
+**React / TSX**
+- 2-space indent in JSX
+- Prefer one element or prop per line for readable markup
 
 ## Boundaries, Constraints and Best Practices
 
 Constraints & Boundaries:
-- **Before doing any task** ask for permission to proceed first.
 - **Refer to `docs/TODO.md` only** for tasks to work if no task were given. Ignore all TODOs in code.
 - **Do not** introduce new heavy dependencies without asking first.
 - **Before changing the stack** (new libraries, major version bumps, new frameworks): ask for confirmation and explain productivity gain.
 - **Target scale**: 3–20 servers max. Do not optimize for hundreds of servers.
-- **Single developer**: Keep architecture simple. Avoid heavy abstraction layers. Ask for permission if doing large refactorings is beneficial in the long term.
+- **Simple codebase**: Keep architecture simple. Avoid heavy abstraction layers. Ask for permission if doing large refactorings is beneficial in the long term.
 
 Best Practices:
 - Check surrounding code for patterns, best practices, naming conventions and architectural choices in the file/directory of the work.
@@ -169,6 +171,7 @@ After any code change, update relevant docs before committing:
 
 - `docs/TODO.md` - remove tasks from the file if they are finished
 - `AGENTS.md` directory structure - update when adding or removing source files
+- `README.md` and `docs/DEPLOYING.md` - keep user-facing setup and deployment instructions accurate
 
 **When in doubt:**
 - Keep it simple
@@ -178,4 +181,4 @@ After any code change, update relevant docs before committing:
 
 ---
 
-**Last updated:** April 2026
+**Last updated:** December 2026
