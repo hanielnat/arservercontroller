@@ -164,7 +164,7 @@ function LogItem({ entry, showTimestamps }: { entry: LogEntry; showTimestamps: b
           )}
           <code
             className={cn(
-              "w-full min-w-0 border-l-2 px-4 font-mono wrap-break-word",
+              "w-full min-w-0 border-l-2 px-4 font-mono whitespace-pre-wrap wrap-break-word",
               levelClass.border,
             )}
           >
