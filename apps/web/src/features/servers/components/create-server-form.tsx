@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { CodeTextArea } from "@/components/ui/code-textarea";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { toast } from "@/components/ui/toast";
 import {
   DEFAULT_SERVER_VALUES,
   useAddServer,
@@ -43,16 +42,12 @@ export function CreateServerForm({
     },
 
     onSubmit: ({ value }) =>
-      add.mutate(formValuesToCreatePayload(value), {
-        onSuccess: (data) => onCreationRequested(data.id),
-
-        onError: (error) =>
-          toast.add({
-            type: "error",
-            title: "Error creating server.",
-            description: error.message,
-          }),
-      }),
+      add.mutate(
+        formValuesToCreatePayload(value),
+        {
+          onSuccess: (data) => onCreationRequested(data.id)
+        }
+      ),
   });
 
   const handleSubmit = (ev: React.SubmitEvent<HTMLFormElement>) => {
