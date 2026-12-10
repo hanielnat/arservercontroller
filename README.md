@@ -1,6 +1,6 @@
 # ARServerController
 
-ARServerController is a web dashboard for creating and managing Arma Reforger dedicated servers in Docker containers. It is designed for small private communities.
+ARServerController is a web dashboard for creating and managing Arma Reforger dedicated servers in Docker containers. It is designed for small private communities. It is in a MVP state now, so make backups and beware of bugs or inconsistencies.
 
 ## Features
 

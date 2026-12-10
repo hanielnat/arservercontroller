@@ -4,8 +4,10 @@
 
 ARServerController needs two Docker images:
 
-- `arservercontroller:latest` for the dashboard and API
-- `arserver:latest` for each managed Arma Reforger server
+- `hanielnat/arservercontroller` for the dashboard and API
+- `hanielnat/arserver` for each managed Arma Reforger server
+
+The Compose setup currently builds and uses local names: `arservercontroller:latest` and `arserver:latest`. To use published images, update the controller image and set `CONTAINER_IMAGE_NAME` to the desired published Reforger image tag.
 
 Build both locally:
 
