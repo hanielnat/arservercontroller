@@ -49,6 +49,23 @@ After updating the server image, existing containers may need to be recreated be
 
 The `arservercontroller-data` volume contains the database, logs, and server profiles with reforger addons, logs and `ownerToken.bin`. Back up this volume before changing or moving the host.
 
+If local access to that volume is desired, change the mount point in the [`docker-compose.yml`](../docker-compose.yml) file, do:
+
+1) Replace volumes with this:
+
+```yml
+volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+    - /opt/docker/arservercontroller:/arservercontroller/data
+```
+
+2) Then comment or remove this:
+
+```yaml
+volumes:
+    arservercontroller-data:
+```
+
 ## Network access
 
 Docker Compose currently exposes ARServerController only on the host loopback address. Put it behind a reverse proxy if it must be reachable from another machine.
