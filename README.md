@@ -1,7 +1,7 @@
 # ARServerController
 
 [![License](https://img.shields.io/github/license/hanielnat/arservercontroller)](LICENSE)
-[![CI](https://github.com/hanielnat/arservercontroller/actions/workflows/ci.yml/badge.svg)](https://github.com/hanielnat/arservercontroller/actions/workflows/ci.yml)
+[![CI](https://github.com/hanielnat/arservercontroller/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hanielnat/arservercontroller/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/github/v/tag/hanielnat/arservercontroller)](https://github.com/hanielnat/arservercontroller/tags)
 
 ARServerController is a web dashboard for creating and managing Arma Reforger dedicated servers in Docker containers. It is designed for small private communities.
